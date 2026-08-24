@@ -22,9 +22,14 @@ com\school\lms\repository\TermRepository.class
 com\school\lms\dto\AdminSubmissionDto$AdminSubmissionDtoBuilder.class
 com\school\lms\security\SecurityConfig.class
 com\school\lms\entity\DayClass.class
+com\school\lms\dto\ChatContactDto$ChatContactDtoBuilder.class
+com\school\lms\service\DirectChatService$1.class
 com\school\lms\service\TeacherService.class
+com\school\lms\dto\ChatContactDto.class
 com\school\lms\dto\TermDto$TermDtoBuilder.class
+com\school\lms\entity\DirectMessage$DirectMessageBuilder.class
 com\school\lms\service\AuthService.class
+com\school\lms\entity\DirectMessage.class
 com\school\lms\dto\DayClassDto$Step4QuizDto.class
 com\school\lms\dto\GoogleAuthRequest.class
 com\school\lms\dto\QuizSubmissionDto.class
@@ -37,6 +42,7 @@ com\school\lms\controller\CourseController.class
 com\school\lms\dto\ChapterDto$ChapterDtoBuilder.class
 com\school\lms\dto\DayClassDto$Step4QuizDto$Step4QuizDtoBuilder.class
 com\school\lms\entity\SubmissionStatus.class
+com\school\lms\controller\DirectChatController.class
 com\school\lms\dto\SubmissionDto$SubmissionDtoBuilder.class
 com\school\lms\service\AdminService.class
 com\school\lms\dto\DayClassDto$Step1VideoDto$Step1VideoDtoBuilder.class
@@ -44,6 +50,7 @@ com\school\lms\dto\AttendanceDto$AttendanceDtoBuilder.class
 com\school\lms\dto\AuthRequest$AuthRequestBuilder.class
 com\school\lms\repository\DailyReportRepository.class
 com\school\lms\repository\DayClassRepository.class
+com\school\lms\repository\DirectMessageRepository.class
 com\school\lms\entity\QuizQuestion.class
 com\school\lms\dto\AttendanceDto.class
 com\school\lms\service\CourseService.class
@@ -54,6 +61,7 @@ com\school\lms\dto\DayClassDto.class
 com\school\lms\entity\Term.class
 com\school\lms\entity\Chapter.class
 com\school\lms\entity\StudentProgress$StudentProgressBuilder.class
+com\school\lms\service\DirectChatService.class
 com\school\lms\entity\User.class
 com\school\lms\dto\DayClassDto$Step2TopicPdfDto$Step2TopicPdfDtoBuilder.class
 com\school\lms\entity\Submission$SubmissionBuilder.class
@@ -84,6 +92,7 @@ com\school\lms\dto\QuizDto$QuizDtoBuilder.class
 com\school\lms\dto\AdminDashboardStatsDto$AdminDashboardStatsDtoBuilder.class
 com\school\lms\dto\AdminStudentDto.class
 com\school\lms\dto\DayClassDto$DayClassDtoBuilder.class
+com\school\lms\dto\DirectMessageDto.class
 com\school\lms\dto\QuizDto$QuizQuestionDto.class
 com\school\lms\controller\StudentController.class
 com\school\lms\dto\StudentOverviewDto.class
@@ -92,6 +101,7 @@ com\school\lms\entity\Attendance.class
 com\school\lms\service\AuthService$1.class
 com\school\lms\dto\AuthRequest.class
 com\school\lms\dto\QuizDto$QuizQuestionDto$QuizQuestionDtoBuilder.class
+com\school\lms\dto\DirectMessageDto$DirectMessageDtoBuilder.class
 com\school\lms\security\JwtAuthenticationFilter.class
 com\school\lms\repository\ChapterRepository.class
 com\school\lms\repository\SubmissionRepository.class

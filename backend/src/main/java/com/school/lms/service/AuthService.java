@@ -49,12 +49,15 @@ public class AuthService {
                     .orElseThrow(() -> new RuntimeException("Grade not found: " + signupRequest.getGradeNumber()));
         }
 
+        String inst = signupRequest.getInstitution() != null && !signupRequest.getInstitution().isBlank() ? signupRequest.getInstitution() : "Green Park School";
+
         User user = User.builder()
                 .email(signupRequest.getEmail())
                 .password(passwordEncoder.encode(signupRequest.getPassword()))
                 .fullName(signupRequest.getFullName())
                 .role(userRole)
                 .grade(userGrade)
+                .institution(inst)
                 .build();
 
         userRepository.save(user);
@@ -72,6 +75,7 @@ public class AuthService {
                 .fullName(user.getFullName())
                 .role(user.getRole())
                 .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
+                .institution(user.getInstitution())
                 .build();
     }
 
@@ -93,6 +97,7 @@ public class AuthService {
                 .fullName(user.getFullName())
                 .role(user.getRole())
                 .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
+                .institution(user.getInstitution() != null ? user.getInstitution() : "Green Park School")
                 .build();
     }
 

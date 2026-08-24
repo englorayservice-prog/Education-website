@@ -404,6 +404,10 @@
           <i class="fa-solid fa-comments"></i>
           <span>Community</span>
         </a>
+        <a href="#" class="nav-link" data-mentor-tab="direct-chat">
+          <i class="fa-solid fa-paper-plane"></i>
+          <span>Direct Chat</span>
+        </a>
         <a href="#" class="nav-link" data-mentor-tab="analytics">
           <i class="fa-solid fa-chart-pie"></i>
           <span>Reports & Analytics</span>
@@ -1281,6 +1285,104 @@
           </div>
         </section>
 
+        <!-- DIRECT CHAT SUB-VIEW (MENTOR) -->
+        <section id="mentorDirectChatView" class="mentor-subview hidden">
+          <div class="page-title-section" style="margin-bottom: 16px;">
+            <h1 class="page-title"><i class="fa-solid fa-paper-plane text-blue"></i> Direct Chat & Private Messages</h1>
+            <p class="page-subtitle">Personal 1-on-1 messaging scoped by School & Grade.</p>
+          </div>
+
+          <div class="community-layout-container">
+            <!-- Left Contacts Panel -->
+            <div class="community-channels-panel">
+              <div class="channels-header stacked-header">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                  <h3 style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; white-space:nowrap;"><i class="fa-solid fa-address-book text-blue"></i> Contacts</h3>
+                  <span class="badge badge-primary" id="mentorDirectChatInstBadge" style="font-size:0.75rem; padding:4px 8px; border-radius:12px; white-space:nowrap; max-width:140px; overflow:hidden; text-overflow:ellipsis;">Green Park School</span>
+                </div>
+                <!-- Grade Selector Dropdown for Mentor -->
+                <div class="form-group" style="width:100%; margin:0;">
+                  <select id="mentorChatGradeSelect" class="form-input-clean" style="width:100%; height:36px; font-weight:600; font-size:0.825rem; border-color:#cbd5e1; background:#f8fafc; border-radius:8px; padding:0 8px;">
+                    <option value="3" selected>🏫 Grade 3rd Contacts</option>
+                    <option value="1">🏫 Grade 1st Contacts</option>
+                    <option value="2">🏫 Grade 2nd Contacts</option>
+                    <option value="4">🏫 Grade 4th Contacts</option>
+                    <option value="5">🏫 Grade 5th Contacts</option>
+                  </select>
+                </div>
+                <div class="search-input-wrapper" style="width:100%; position:relative;">
+                  <i class="fa-solid fa-magnifying-glass search-icon" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:0.85rem;"></i>
+                  <input type="text" class="channels-search-input" id="mentorDirectContactSearch" placeholder="Search contact name or email..." style="width:100%; padding-left:34px; height:34px; border-radius:20px; font-size:0.8rem;">
+                </div>
+              </div>
+
+              <!-- Contacts List Container -->
+              <div class="channels-list" id="mentorDirectContactsList">
+                <!-- Rendered dynamically by app.js -->
+              </div>
+            </div>
+
+            <!-- Middle Active Chat Panel -->
+            <div class="community-chat-panel">
+              <div class="chat-header">
+                <div class="chat-header-info">
+                  <div class="chat-header-avatar" id="directChatActiveAvatar" style="background:#2563eb; color:#ffffff;">
+                    <i class="fa-solid fa-user"></i>
+                  </div>
+                  <div class="chat-header-text">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span class="chat-header-title-text" id="directChatActiveName">Select a Contact</span>
+                      <span class="role-badge student" id="directChatActiveRoleBadge" style="display:none;">Student</span>
+                    </div>
+                    <div class="chat-header-subtitle" id="directChatActiveEmail">Choose a contact from the left list to start messaging</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Messages Stream -->
+              <div class="chat-messages-container" id="directChatMessagesStream">
+                <div class="empty-chat-placeholder" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#94a3b8; text-align:center; padding:32px;">
+                  <i class="fa-solid fa-comments" style="font-size:3rem; margin-bottom:12px; color:#cbd5e1;"></i>
+                  <p style="font-weight:600; font-size:1rem; color:#64748b;">No conversation selected</p>
+                  <p style="font-size:0.85rem; max-width:320px;">Select a student, parent, or mentor from the contact list on the left to begin a private 1-on-1 chat.</p>
+                </div>
+              </div>
+
+              <!-- Attachment Preview & Input Bar -->
+              <div class="chat-input-wrapper">
+                <div class="attachment-menu-popup" id="directChatAttachMenu" style="display:none;">
+                  <button type="button" class="attachment-menu-item" id="btnDirectAttachPhoto">
+                    <i class="fa-solid fa-image text-green"></i>
+                    <span>Photo / Image</span>
+                  </button>
+                  <button type="button" class="attachment-menu-item" id="btnDirectAttachDoc">
+                    <i class="fa-solid fa-file-pdf text-red"></i>
+                    <span>Document / PDF</span>
+                  </button>
+                </div>
+                <input type="file" id="fileDirectPhoto" accept="image/*" style="display:none;">
+                <input type="file" id="fileDirectDoc" accept=".pdf,.doc,.docx,.txt" style="display:none;">
+
+                <div class="attachment-preview-chip hidden" id="directChatAttachmentPreview" style="display:none; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; padding:6px 12px; border-radius:20px; font-size:0.825rem; color:#1e40af; margin-bottom:8px; width:fit-content;">
+                  <i class="fa-solid fa-paperclip preview-icon"></i>
+                  <span class="preview-filename" id="directChatPreviewFileName">filename.png</span>
+                  <button type="button" class="btn-clear-attachment" id="btnDirectClearAttachment" style="background:none; border:none; color:#64748b; font-size:1.1rem; cursor:pointer; margin-left:4px;">&times;</button>
+                </div>
+
+                <div class="chat-input-bar">
+                  <button type="button" class="btn-attachment-toggle" id="btnDirectAttachToggle" title="Attach file">
+                    <i class="fa-solid fa-paperclip"></i>
+                  </button>
+                  <input type="text" class="chat-text-input" id="directChatTextInput" placeholder="Type a private message..." disabled>
+                  <button type="button" class="btn-send-message" id="btnDirectSendMsg" title="Send message" disabled>
+                    <i class="fa-solid fa-paper-plane"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
       </div>
     </main>
   </div>
@@ -1331,6 +1433,14 @@
         <a href="#" class="nav-link" id="studentNavCommunity" data-student-tab="community">
           <i class="fa-solid fa-comments"></i>
           <span>Community</span>
+        </a>
+        <a href="#" class="nav-link" id="studentNavDirectChat" data-student-tab="direct-chat">
+          <i class="fa-solid fa-paper-plane"></i>
+          <span>Direct Chat</span>
+        </a>
+        <a href="#" class="nav-link" id="studentNavEduGames" data-student-tab="edu-games">
+          <i class="fa-solid fa-gamepad"></i>
+          <span>Educational Games</span>
         </a>
         <a href="#" class="nav-link" id="studentNavProfile" data-student-tab="profile">
           <i class="fa-regular fa-user"></i>
@@ -1836,6 +1946,207 @@
                     <div class="member-avatar" style="background:#e0e7ff; color:#3730a3;">SM</div>
                     <div class="member-name">SRIRAM Mayan</div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- DIRECT CHAT SUB-VIEW (STUDENT & PARENT) -->
+        <section id="studentDirectChatView" class="student-subview hidden">
+          <div class="page-title-section" style="margin-bottom: 16px;">
+            <h1 class="page-title"><i class="fa-solid fa-paper-plane text-blue"></i> Direct Chat with Mentor</h1>
+            <p class="page-subtitle">Personal 1-on-1 messaging with your assigned Grade Mentor.</p>
+          </div>
+
+          <div class="community-layout-container">
+            <!-- Left Contacts Panel -->
+            <div class="community-channels-panel">
+              <div class="channels-header stacked-header">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                  <h3 style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; white-space:nowrap;"><i class="fa-solid fa-user-shield text-blue"></i> Grade Mentor</h3>
+                  <span class="badge badge-success" id="studentDirectChatGradeBadge" style="font-size:0.75rem; padding:4px 8px; border-radius:12px; white-space:nowrap;">Class 3rd</span>
+                </div>
+                <div class="search-input-wrapper" style="width:100%; position:relative; margin-top:2px;">
+                  <i class="fa-solid fa-magnifying-glass search-icon" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:0.85rem;"></i>
+                  <input type="text" class="channels-search-input" id="studentDirectContactSearch" placeholder="Search mentor name or email..." style="width:100%; padding-left:34px; height:34px; border-radius:20px; font-size:0.8rem;">
+                </div>
+              </div>
+
+              <!-- Contacts List Container -->
+              <div class="channels-list" id="studentDirectContactsList">
+                <!-- Rendered dynamically by app.js -->
+              </div>
+            </div>
+
+            <!-- Middle Active Chat Panel -->
+            <div class="community-chat-panel">
+              <div class="chat-header">
+                <div class="chat-header-info">
+                  <div class="chat-header-avatar" id="studentDirectActiveAvatar" style="background:#2563eb; color:#ffffff;">
+                    <i class="fa-solid fa-user-tie"></i>
+                  </div>
+                  <div class="chat-header-text">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span class="chat-header-title-text" id="studentDirectActiveName">Select Mentor</span>
+                      <span class="role-badge mentor" id="studentDirectActiveRoleBadge">Mentor</span>
+                    </div>
+                    <div class="chat-header-subtitle" id="studentDirectActiveEmail">Connect with your mentor for doubt assistance and feedback</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Messages Stream -->
+              <div class="chat-messages-container" id="studentDirectMessagesStream">
+                <div class="empty-chat-placeholder" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#94a3b8; text-align:center; padding:32px;">
+                  <i class="fa-solid fa-comments" style="font-size:3rem; margin-bottom:12px; color:#cbd5e1;"></i>
+                  <p style="font-weight:600; font-size:1rem; color:#64748b;">Private Mentor Chat</p>
+                  <p style="font-size:0.85rem; max-width:320px;">Select your class mentor from the left list to send a private message.</p>
+                </div>
+              </div>
+
+              <!-- Attachment Preview & Input Bar -->
+              <div class="chat-input-wrapper">
+                <div class="attachment-menu-popup" id="studentDirectAttachMenu" style="display:none;">
+                  <button type="button" class="attachment-menu-item" id="btnStudentDirectAttachPhoto">
+                    <i class="fa-solid fa-image text-green"></i>
+                    <span>Photo / Image</span>
+                  </button>
+                  <button type="button" class="attachment-menu-item" id="btnStudentDirectAttachDoc">
+                    <i class="fa-solid fa-file-pdf text-red"></i>
+                    <span>Document / PDF</span>
+                  </button>
+                </div>
+                <input type="file" id="fileStudentDirectPhoto" accept="image/*" style="display:none;">
+                <input type="file" id="fileStudentDirectDoc" accept=".pdf,.doc,.docx,.txt" style="display:none;">
+
+                <div class="attachment-preview-chip hidden" id="studentDirectAttachmentPreview" style="display:none; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; padding:6px 12px; border-radius:20px; font-size:0.825rem; color:#1e40af; margin-bottom:8px; width:fit-content;">
+                  <i class="fa-solid fa-paperclip preview-icon"></i>
+                  <span class="preview-filename" id="studentDirectPreviewFileName">filename.png</span>
+                  <button type="button" class="btn-clear-attachment" id="btnStudentDirectClearAttachment" style="background:none; border:none; color:#64748b; font-size:1.1rem; cursor:pointer; margin-left:4px;">&times;</button>
+                </div>
+
+                <div class="chat-input-bar">
+                  <button type="button" class="btn-attachment-toggle" id="btnStudentDirectAttachToggle" title="Attach file">
+                    <i class="fa-solid fa-paperclip"></i>
+                  </button>
+                  <input type="text" class="chat-text-input" id="studentDirectTextInput" placeholder="Type a private message to your mentor...">
+                  <button type="button" class="btn-send-message" id="btnStudentDirectSendMsg" title="Send message">
+                    <i class="fa-solid fa-paper-plane"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUB-VIEW 4D: EDUCATIONAL GAMES SECTION -->
+        <section id="studentEduGamesView" class="student-subview hidden">
+          <div class="community-header">
+            <div class="community-title-group">
+              <h1 class="community-title">
+                <i class="fa-solid fa-gamepad" style="color: #2563eb;"></i>
+                Educational Games & STEM Simulations
+              </h1>
+              <p class="community-subtitle">Interactive grade-tailored learning games, STEM labs, coding arenas, and quizzes.</p>
+            </div>
+            <div class="community-header-actions">
+              <span class="badge badge-primary" id="studentEduGamesGradeBadge" style="font-size:0.85rem; padding:6px 12px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">
+                Grade 3rd (Green Park School)
+              </span>
+            </div>
+          </div>
+
+          <div class="community-layout-container">
+            <!-- Left Column: Games List & Filters -->
+            <div class="community-channels-sidebar">
+              <div class="channels-header stacked-header" style="padding:14px 16px;">
+                <div class="channel-title-row" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <span style="font-weight:700; font-size:0.95rem; color:#0f172a;">Edu Games Arena</span>
+                  <span class="badge badge-secondary" id="eduGamesCountBadge" style="font-size:0.75rem;">12 Games</span>
+                </div>
+                
+                <!-- Grade Filter Dropdown -->
+                <div class="search-box-wrapper" style="margin-bottom:8px;">
+                  <select id="eduGamesGradeFilter" class="form-select" style="width:100%; padding:6px 10px; border-radius:8px; border:1px solid #cbd5e1; font-size:0.825rem; font-weight:600; color:#1e293b; background:#f8fafc;">
+                    <option value="auto">🎯 Recommended for My Grade Level</option>
+                    <option value="all">🌐 All Educational Games (12)</option>
+                    <option value="elementary">🎈 Elementary School (Grades 1-5)</option>
+                    <option value="middle">🚀 Middle School (Grades 6-8)</option>
+                    <option value="high">🔬 High School (Grades 9-12)</option>
+                    <option value="college">🎓 College & Higher Education</option>
+                  </select>
+                </div>
+
+                <!-- Subject Category Pills -->
+                <div class="edu-games-categories" id="eduGamesCategoryPills" style="display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; margin-bottom:8px;">
+                  <button type="button" class="edu-cat-btn active" data-cat="all">All</button>
+                  <button type="button" class="edu-cat-btn" data-cat="STEM">STEM</button>
+                  <button type="button" class="edu-cat-btn" data-cat="Coding">Coding</button>
+                  <button type="button" class="edu-cat-btn" data-cat="Science">Science</button>
+                  <button type="button" class="edu-cat-btn" data-cat="Math">Math</button>
+                  <button type="button" class="edu-cat-btn" data-cat="Geography">Geography</button>
+                  <button type="button" class="edu-cat-btn" data-cat="Economics">Economics</button>
+                </div>
+
+                <!-- Search Input -->
+                <div class="search-box-wrapper">
+                  <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                  <input type="text" class="search-input" id="studentEduGamesSearch" placeholder="Search games by subject or title...">
+                </div>
+              </div>
+
+              <!-- Games List Scroll Container -->
+              <div class="channels-list" id="studentEduGamesList" style="padding:8px;">
+                <!-- Dynamically populated via JS -->
+              </div>
+            </div>
+
+            <!-- Right Column: Game Viewer & Player -->
+            <div class="community-chat-panel" style="background:#f8fafc; display:flex; flex-direction:column; height:100%;">
+              <!-- Viewer Header -->
+              <div class="chat-header" id="eduGameViewerHeader" style="padding:12px 20px; border-bottom:1px solid #e2e8f0; background:#ffffff; display:flex; justify-content:space-between; align-items:center;">
+                <div class="chat-user-info" style="display:flex; align-items:center; gap:12px;">
+                  <div class="channel-avatar" id="eduGameActiveIcon" style="background:linear-gradient(135deg, #2563eb, #1d4ed8); width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:1.2rem;">
+                    <i class="fa-solid fa-gamepad"></i>
+                  </div>
+                  <div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <h3 style="margin:0; font-size:1.05rem; font-weight:700; color:#0f172a;" id="eduGameActiveTitle">PhET Circuit Construction Kit</h3>
+                      <span class="role-badge student" id="eduGameActiveSubject">STEM</span>
+                      <span class="role-badge parent" id="eduGameActiveGrade">College / High School</span>
+                    </div>
+                    <p style="margin:2px 0 0 0; font-size:0.8rem; color:#64748b;" id="eduGameActiveDesc">Interactive Nobel Prize physics simulation for building AC/DC circuits.</p>
+                  </div>
+                </div>
+
+                <div class="chat-header-actions" style="display:flex; gap:8px;">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="btnEduGameRefresh" title="Reload Game" style="padding:6px 12px; border-radius:8px; font-size:0.8rem;">
+                    <i class="fa-solid fa-rotate-right"></i> Reload
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-primary" id="btnEduGameNewTab" title="Open Fullsite in New Tab" style="padding:6px 12px; border-radius:8px; font-size:0.8rem;">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Fullsite ↗
+                  </button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnEduGameFullscreen" title="Full Screen View" style="padding:6px 12px; border-radius:8px; font-size:0.8rem; background:#2563eb; color:#fff;">
+                    <i class="fa-solid fa-expand"></i> Full Screen
+                  </button>
+                </div>
+              </div>
+
+              <!-- Interactive Game Iframe / Content Viewport -->
+              <div class="edu-game-viewport-wrapper" style="flex:1; position:relative; overflow:hidden; background:#0f172a; display:flex; flex-direction:column;">
+                <iframe id="eduGameIframe" src="about:blank" style="width:100%; height:100%; border:none; background:#ffffff;" allowfullscreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
+                
+                <!-- Fallback banner for X-Frame-Options blocked sites -->
+                <div class="edu-game-fallback-overlay hidden" id="eduGameFallbackOverlay" style="position:absolute; inset:0; background:linear-gradient(135deg, #0f172a, #1e293b); color:#ffffff; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:32px; text-align:center; z-index:10;">
+                  <div style="width:72px; height:72px; border-radius:50%; background:rgba(37,99,235,0.2); border:2px solid #3b82f6; display:flex; align-items:center; justify-content:center; margin-bottom:16px; font-size:2.2rem; color:#60a5fa;">
+                    <i class="fa-solid fa-rocket"></i>
+                  </div>
+                  <h3 id="fallbackOverlayTitle" style="font-size:1.4rem; font-weight:700; margin-bottom:8px; color:#ffffff;">Ready to Play on Official Arena!</h3>
+                  <p id="fallbackOverlayDesc" style="font-size:0.925rem; max-width:480px; color:#94a3b8; margin-bottom:20px; line-height:1.5;">This interactive educational platform runs best in an expanded high-performance window.</p>
+                  <button type="button" class="btn btn-primary btn-lg" id="btnFallbackLaunch" style="padding:12px 28px; font-size:1rem; border-radius:12px; background:linear-gradient(135deg, #2563eb, #1d4ed8); box-shadow:0 8px 20px rgba(37,99,235,0.4);">
+                    <i class="fa-solid fa-gamepad"></i> Launch Interactive Game Arena ↗
+                  </button>
                 </div>
               </div>
             </div>
