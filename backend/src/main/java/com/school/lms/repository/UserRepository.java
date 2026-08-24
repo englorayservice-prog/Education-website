@@ -19,6 +19,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findByGradeId(Long gradeId);
 
+    List<User> findByGradeGradeNumber(Integer gradeNumber);
+
     // Used by Google OAuth login to look up users by their stable Google UID
     Optional<User> findByGoogleUid(String googleUid);
 }

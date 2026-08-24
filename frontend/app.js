@@ -533,6 +533,10 @@ document.addEventListener('DOMContentLoaded', () => {
       window.renderMentorAnalyticsView();
     }
 
+    if (subViewId === 'mentorDirectChatView' && typeof window.initDirectChatSection === 'function') {
+      window.initDirectChatSection('mentor');
+    }
+
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
@@ -571,6 +575,8 @@ document.addEventListener('DOMContentLoaded', () => {
       'studentProgressView': { tab: 'progress', label: 'Progress & Awards' },
       'studentAnnouncementsView': { tab: 'announcements', label: 'Announcements' },
       'studentCommunityView': { tab: 'community', label: 'Engloray Community' },
+      'studentDirectChatView': { tab: 'direct-chat', label: 'Direct Chat' },
+      'studentEduGamesView': { tab: 'edu-games', label: 'Educational Games' },
       'studentProfileView': { tab: 'profile', label: 'Profile' }
     };
 
@@ -581,6 +587,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (subViewId === 'studentCommunityView' && typeof window.initCommunitySection === 'function') {
       window.initCommunitySection('student');
+    }
+
+    if (subViewId === 'studentDirectChatView' && typeof window.initDirectChatSection === 'function') {
+      window.initDirectChatSection('student');
+    }
+
+    if (subViewId === 'studentEduGamesView' && typeof window.initEduGamesSection === 'function') {
+      window.initEduGamesSection();
     }
 
     if ((subViewId === 'studentSubjectsView' || subViewId === 'studentCurriculumView') && typeof window.renderStudentSubjectsView === 'function') {
@@ -638,7 +652,15 @@ document.addEventListener('DOMContentLoaded', () => {
         'curriculum': 'mentorCurriculumView',
         'approvals': 'mentorApprovalsView',
         'students': 'mentorStudentsView',
-        'community': 'mentorCommunityView'
+        'classes': 'mentorClassesView',
+        'assignments': 'mentorAssignmentsView',
+        'activities': 'mentorActivitiesView',
+        'resources': 'mentorResourcesView',
+        'attendance': 'mentorAttendanceView',
+        'certificates': 'mentorCertificatesView',
+        'community': 'mentorCommunityView',
+        'direct-chat': 'mentorDirectChatView',
+        'analytics': 'mentorAnalyticsView'
       };
       const targetView = viewMap[tab] || 'mentorDashboardView';
       const targetPath = viewMap[tab] ? path : '/mentor/dashboard';
@@ -683,6 +705,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (path === '/student/announcements') {
       showStudentPortal('studentAnnouncementsView', '/student/announcements');
+      return;
+    }
+    if (path === '/student/community') {
+      showStudentPortal('studentCommunityView', '/student/community');
+      return;
+    }
+    if (path === '/student/direct-chat') {
+      showStudentPortal('studentDirectChatView', '/student/direct-chat');
       return;
     }
     if (path === '/student/profile') {
@@ -1243,6 +1273,7 @@ document.addEventListener('DOMContentLoaded', () => {
           'attendance': 'mentorAttendanceView',
           'certificates': 'mentorCertificatesView',
           'community': 'mentorCommunityView',
+          'direct-chat': 'mentorDirectChatView',
           'analytics': 'mentorAnalyticsView'
         };
 
@@ -1300,6 +1331,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnCancelCurriculumModal) {
       btnCancelCurriculumModal.onclick = () => window.closeCurriculumBuilderModal();
     }
+
 
     if (formCurriculumBuilder) {
       formCurriculumBuilder.onsubmit = function (e) {
@@ -1588,6 +1620,8 @@ document.addEventListener('DOMContentLoaded', () => {
           'progress': { view: 'studentProgressView', path: '/student/progress' },
           'announcements': { view: 'studentAnnouncementsView', path: '/student/announcements' },
           'community': { view: 'studentCommunityView', path: '/student/community' },
+          'direct-chat': { view: 'studentDirectChatView', path: '/student/direct-chat' },
+          'edu-games': { view: 'studentEduGamesView', path: '/student/edu-games' },
           'profile': { view: 'studentProfileView', path: '/student/profile' }
         };
 
@@ -6084,4 +6118,1013 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialize App Router
   init();
 });
+
+/* ==========================================================================
+   DIRECT CHAT ENGINE (1-on-1 Scoped Private Messaging)
+   Handles School & Grade Scoped Contacts, Private Threads, Real-time Sync
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const DirectChatState = {
+    role: 'mentor',
+    currentUserEmail: '',
+    currentUserName: '',
+    currentUserRole: '',
+    currentUserInstitution: 'Green Park School',
+    currentGradeNumber: 3,
+    selectedContactEmail: null,
+    selectedContactName: '',
+    selectedContactRole: '',
+    contacts: [],
+    messages: [],
+    pollTimer: null,
+    pendingAttachment: null
+  };
+
+  const liveDirectChannel = window.BroadcastChannel ? new BroadcastChannel('engloray_direct_chat_channel') : null;
+
+  if (liveDirectChannel) {
+    liveDirectChannel.onmessage = function (event) {
+      if (event.data && event.data.type === 'DIRECT_MSG' && event.data.message) {
+        handleIncomingDirectMessage(event.data.message);
+      }
+    };
+  }
+
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'lms_direct_chat_sync_data' && e.newValue) {
+      try {
+        const payload = JSON.parse(e.newValue);
+        if (payload.type === 'DIRECT_MSG' && payload.message) {
+          handleIncomingDirectMessage(payload.message);
+        }
+      } catch (err) {}
+    }
+  });
+
+  function handleIncomingDirectMessage(msg) {
+    if (!DirectChatState.selectedContactEmail) return;
+    if (
+      (msg.senderEmail.toLowerCase() === DirectChatState.selectedContactEmail.toLowerCase() && msg.recipientEmail.toLowerCase() === DirectChatState.currentUserEmail.toLowerCase()) ||
+      (msg.senderEmail.toLowerCase() === DirectChatState.currentUserEmail.toLowerCase() && msg.recipientEmail.toLowerCase() === DirectChatState.selectedContactEmail.toLowerCase())
+    ) {
+      const exists = DirectChatState.messages.some(m => m.id === msg.id);
+      if (!exists) {
+        DirectChatState.messages.push(msg);
+        renderDirectChatMessages();
+      }
+    }
+  }
+
+  window.initDirectChatSection = function (role) {
+    DirectChatState.role = role || 'mentor';
+    DirectChatState.selectedContactEmail = null;
+
+    let userObj = {};
+    try {
+      userObj = JSON.parse(localStorage.getItem('lms_user') || '{}');
+    } catch (e) {}
+
+    const isMentor = (role === 'mentor');
+    const userRoleStr = (userObj.role || '').toUpperCase();
+    const isUserRoleMatch = isMentor ? (userRoleStr.includes('TEACHER') || userRoleStr.includes('ADMIN')) : (userRoleStr.includes('STUDENT') || userRoleStr.includes('PARENT'));
+
+    DirectChatState.currentUserEmail = (isUserRoleMatch && userObj.email) ? userObj.email : (isMentor ? 'mentor@engloray.com' : 'mayansriram@gmail.com');
+    DirectChatState.currentUserName = (isUserRoleMatch && userObj.fullName) ? userObj.fullName : (isMentor ? 'Sri' : 'SRIRAM Mayan');
+    DirectChatState.currentUserRole = isMentor ? 'ROLE_TEACHER' : 'ROLE_STUDENT';
+    DirectChatState.currentUserInstitution = userObj.institution || 'Green Park School';
+    
+    let defaultGrade = 3;
+    try {
+      const stored = localStorage.getItem('lms_student_grade_number');
+      if (stored) defaultGrade = parseInt(stored);
+      else if (userObj.gradeNumber) defaultGrade = userObj.gradeNumber;
+    } catch (e) {}
+
+    if (role === 'mentor') {
+      const gradeSelectEl = document.getElementById('mentorChatGradeSelect');
+      if (gradeSelectEl && gradeSelectEl.value) {
+        defaultGrade = parseInt(gradeSelectEl.value);
+      }
+    }
+    DirectChatState.currentGradeNumber = defaultGrade;
+
+    const mentorInstBadge = document.getElementById('mentorDirectChatInstBadge');
+    if (mentorInstBadge) mentorInstBadge.textContent = DirectChatState.currentUserInstitution;
+
+    const studentGradeBadge = document.getElementById('studentDirectChatGradeBadge');
+    if (studentGradeBadge) studentGradeBadge.textContent = `Class ${DirectChatState.currentGradeNumber}rd (${DirectChatState.currentUserInstitution})`;
+
+    const mentorGradeSelect = document.getElementById('mentorChatGradeSelect');
+    if (mentorGradeSelect) {
+      mentorGradeSelect.value = String(DirectChatState.currentGradeNumber);
+      mentorGradeSelect.onchange = function (e) {
+        DirectChatState.currentGradeNumber = parseInt(e.target.value);
+        fetchDirectContacts();
+      };
+    }
+
+    const searchInput = document.getElementById(role === 'mentor' ? 'mentorDirectContactSearch' : 'studentDirectContactSearch');
+    if (searchInput) {
+      searchInput.oninput = function (e) {
+        renderDirectContacts(e.target.value);
+      };
+    }
+
+    setupDirectChatInputListeners(role);
+    fetchDirectContacts();
+
+    if (DirectChatState.pollTimer) clearInterval(DirectChatState.pollTimer);
+    DirectChatState.pollTimer = setInterval(() => {
+      const viewId = role === 'mentor' ? 'mentorDirectChatView' : 'studentDirectChatView';
+      const container = document.getElementById(viewId);
+      if (container && !container.classList.contains('hidden') && DirectChatState.selectedContactEmail) {
+        fetchDirectConversation(DirectChatState.selectedContactEmail, true);
+      }
+    }, 2500);
+  };
+
+  async function fetchDirectContacts() {
+    const apiBase = window.API_BASE_URL || 'http://localhost:8080/api/v1';
+    const email = encodeURIComponent(DirectChatState.currentUserEmail);
+    const grade = DirectChatState.currentGradeNumber;
+
+    try {
+      const res = await fetch(`${apiBase}/chat/contacts?userEmail=${email}&gradeNumber=${grade}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          let merged = [...data];
+          if (DirectChatState.role === 'mentor') {
+            const defaults = [
+              { id: 201, fullName: 'Englorayman JD', email: 'jdenglorayman@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'A', lastMessage: 'Can you review my chapter 1 task?' },
+              { id: 202, fullName: 'SRIRAM Mayan', email: 'mayansriram@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'A', lastMessage: 'Checking on Grade ' + grade + ' assignment status' },
+              { id: 203, fullName: 'GOWTHAM D', email: 'gowthamd244@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'B', lastMessage: 'Submitted practical worksheet' }
+            ];
+            const existingEmails = new Set(merged.map(c => c.email.toLowerCase()));
+            defaults.forEach(d => {
+              if (!existingEmails.has(d.email.toLowerCase()) && d.email.toLowerCase() !== DirectChatState.currentUserEmail.toLowerCase()) {
+                merged.push(d);
+              }
+            });
+          }
+          DirectChatState.contacts = merged;
+          renderDirectContacts();
+          const hasSelected = merged.some(c => c.email.toLowerCase() === (DirectChatState.selectedContactEmail || '').toLowerCase());
+          if ((!hasSelected || !DirectChatState.selectedContactEmail) && merged.length > 0) {
+            selectDirectContact(merged[0]);
+          }
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn('Backend API offline. Using fallback local contacts pool.');
+    }
+
+    const isMentor = DirectChatState.role === 'mentor';
+    let sampleContacts = [];
+
+    if (isMentor) {
+      sampleContacts = [
+        { id: 201, fullName: 'Englorayman JD', email: 'jdenglorayman@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'A', lastMessage: 'Can you review my chapter 1 task?' },
+        { id: 202, fullName: 'SRIRAM Mayan', email: 'mayansriram@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'A', lastMessage: 'Checking on Grade ' + grade + ' assignment status' },
+        { id: 203, fullName: 'GOWTHAM D', email: 'gowthamd244@gmail.com', role: 'Student', roleCode: 'ROLE_STUDENT', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'B', lastMessage: 'Submitted practical worksheet' }
+      ];
+    } else {
+      sampleContacts = [
+        { id: 101, fullName: 'Sri', email: 'mentor@engloray.com', role: 'Mentor', roleCode: 'ROLE_TEACHER', institution: DirectChatState.currentUserInstitution, gradeNumber: grade, section: 'A', lastMessage: 'Class Mentor available for doubt help' }
+      ];
+    }
+
+    DirectChatState.contacts = sampleContacts;
+    renderDirectContacts();
+    const hasSelectedSample = sampleContacts.some(c => c.email.toLowerCase() === (DirectChatState.selectedContactEmail || '').toLowerCase());
+    if ((!hasSelectedSample || !DirectChatState.selectedContactEmail) && sampleContacts.length > 0) {
+      selectDirectContact(sampleContacts[0]);
+    }
+  }
+
+  function renderDirectContacts(filterQuery = '') {
+    const isMentor = DirectChatState.role === 'mentor';
+    const listContainer = document.getElementById(isMentor ? 'mentorDirectContactsList' : 'studentDirectContactsList');
+    if (!listContainer) return;
+
+    listContainer.innerHTML = '';
+    const q = filterQuery.toLowerCase().trim();
+    const filtered = DirectChatState.contacts.filter(c => {
+      const isSelf = (c.email && c.email.toLowerCase() === DirectChatState.currentUserEmail.toLowerCase()) ||
+                     (c.fullName && c.fullName.toLowerCase() === DirectChatState.currentUserName.toLowerCase());
+      if (isSelf) return false;
+      return !q || c.fullName.toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.role && c.role.toLowerCase().includes(q));
+    });
+
+    if (filtered.length === 0) {
+      listContainer.innerHTML = `<div style="padding:16px; text-align:center; color:#94a3b8; font-size:0.85rem;">No contacts found for Grade ${DirectChatState.currentGradeNumber}</div>`;
+      return;
+    }
+
+    filtered.forEach(c => {
+      const isSelected = DirectChatState.selectedContactEmail && DirectChatState.selectedContactEmail.toLowerCase() === c.email.toLowerCase();
+      const roleClass = (c.role || 'Student').toLowerCase();
+
+      const item = document.createElement('div');
+      item.className = `channel-item ${isSelected ? 'active' : ''}`;
+      item.onclick = function () {
+        selectDirectContact(c);
+      };
+
+      item.innerHTML = `
+        <div class="channel-avatar" style="background:${getRoleAvatarGradient(roleClass)};">
+          <i class="fa-solid ${getRoleIcon(roleClass)}"></i>
+        </div>
+        <div class="channel-details">
+          <div class="channel-top-row">
+            <span class="channel-name">${escapeHtml(c.fullName)}</span>
+            <span class="role-badge ${roleClass}">${escapeHtml(c.role || 'Student')}</span>
+          </div>
+          <div class="contact-card-subtext">
+            <span class="contact-card-institution">${escapeHtml(c.institution || DirectChatState.currentUserInstitution)}</span>
+            <span class="channel-last-msg">${escapeHtml(c.lastMessage || 'Start chat')}</span>
+          </div>
+        </div>
+      `;
+
+      listContainer.appendChild(item);
+    });
+  }
+
+  function selectDirectContact(contact) {
+    if (!contact) return;
+    DirectChatState.selectedContactEmail = contact.email;
+    DirectChatState.selectedContactName = contact.fullName;
+    DirectChatState.selectedContactRole = contact.role || 'Student';
+
+    renderDirectContacts();
+
+    const isMentor = DirectChatState.role === 'mentor';
+    const prefix = isMentor ? 'directChatActive' : 'studentDirectActive';
+
+    const nameEl = document.getElementById(prefix + 'Name');
+    const roleBadgeEl = document.getElementById(prefix + 'RoleBadge');
+    const emailEl = document.getElementById(prefix + 'Email');
+    const avatarEl = document.getElementById(prefix + 'Avatar');
+
+    if (nameEl) nameEl.textContent = contact.fullName;
+    if (emailEl) emailEl.textContent = `${contact.email} • ${contact.institution || DirectChatState.currentUserInstitution}`;
+    if (roleBadgeEl) {
+      const roleClass = (contact.role || 'Student').toLowerCase();
+      roleBadgeEl.className = `role-badge ${roleClass}`;
+      roleBadgeEl.textContent = contact.role || 'Student';
+      roleBadgeEl.style.display = 'inline-block';
+    }
+    if (avatarEl) {
+      avatarEl.style.background = getRoleAvatarGradient((contact.role || 'Student').toLowerCase());
+      avatarEl.innerHTML = `<i class="fa-solid ${getRoleIcon((contact.role || 'Student').toLowerCase())}"></i>`;
+    }
+
+    const mentorInput = document.getElementById('directChatTextInput');
+    const mentorSend = document.getElementById('btnDirectSendMsg');
+    const studentInput = document.getElementById('studentDirectTextInput');
+    const studentSend = document.getElementById('btnStudentDirectSendMsg');
+
+    if (mentorInput) {
+      mentorInput.disabled = false;
+      mentorInput.placeholder = `Type a private message to ${contact.fullName}...`;
+    }
+    if (mentorSend) mentorSend.disabled = false;
+
+    if (studentInput) {
+      studentInput.disabled = false;
+      studentInput.placeholder = `Type a private message to ${contact.fullName}...`;
+    }
+    if (studentSend) studentSend.disabled = false;
+
+    fetchDirectConversation(contact.email);
+  }
+
+  async function fetchDirectConversation(contactEmail, isSilentPoll = false) {
+    const apiBase = window.API_BASE_URL || 'http://localhost:8080/api/v1';
+    const u1 = encodeURIComponent(DirectChatState.currentUserEmail);
+    const u2 = encodeURIComponent(contactEmail);
+
+    try {
+      const res = await fetch(`${apiBase}/chat/conversation?user1Email=${u1}&user2Email=${u2}`);
+      if (res.ok) {
+        const msgs = await res.json();
+        if (Array.isArray(msgs)) {
+          const formatted = msgs.map(m => ({
+            id: m.id,
+            senderEmail: m.senderEmail,
+            senderName: m.senderName,
+            senderRole: m.senderRole,
+            recipientEmail: m.recipientEmail,
+            recipientName: m.recipientName,
+            text: m.textContent,
+            time: m.formattedTime || 'Just now',
+            attachment: m.attachmentUrl ? {
+              type: m.attachmentType || 'image',
+              url: m.attachmentUrl,
+              name: m.attachmentName || 'Attachment',
+              size: m.attachmentSize || ''
+            } : null
+          }));
+
+          DirectChatState.messages = formatted;
+          renderDirectChatMessages();
+          return;
+        }
+      }
+    } catch (e) {}
+
+    if (!isSilentPoll && DirectChatState.messages.length === 0) {
+      DirectChatState.messages = [];
+      renderDirectChatMessages();
+    }
+  }
+
+  function renderDirectChatMessages() {
+    const isMentor = DirectChatState.role === 'mentor';
+    const stream = document.getElementById(isMentor ? 'directChatMessagesStream' : 'studentDirectMessagesStream');
+    if (!stream) return;
+
+    stream.innerHTML = '';
+
+    if (!DirectChatState.messages || DirectChatState.messages.length === 0) {
+      stream.innerHTML = `
+        <div class="empty-chat-placeholder" style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#94a3b8; text-align:center; padding:32px;">
+          <i class="fa-solid fa-comments" style="font-size:2.5rem; margin-bottom:8px; color:#cbd5e1;"></i>
+          <p style="font-weight:600; font-size:0.95rem; color:#64748b;">No messages yet</p>
+          <p style="font-size:0.8rem;">Send a direct 1-on-1 message below.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const dateDiv = document.createElement('div');
+    dateDiv.className = 'chat-date-divider';
+    dateDiv.innerHTML = `<span>Today</span>`;
+    stream.appendChild(dateDiv);
+
+    DirectChatState.messages.forEach(msg => {
+      const isSent = msg.senderEmail.toLowerCase() === DirectChatState.currentUserEmail.toLowerCase();
+      const roleClass = (msg.senderRole || 'Student').toLowerCase();
+
+      const wrapper = document.createElement('div');
+      wrapper.className = `message-bubble-wrapper ${isSent ? 'sent' : 'received'}`;
+
+      let attachmentHtml = '';
+      if (msg.attachment) {
+        if (msg.attachment.type === 'image') {
+          attachmentHtml = `
+            <div class="message-image-attachment" onclick="window.openCommunityLightbox('${msg.attachment.url}')">
+              <img src="${msg.attachment.url}" alt="${escapeHtml(msg.attachment.name || 'Photo')}">
+            </div>
+          `;
+        } else {
+          attachmentHtml = `
+            <div class="message-file-card">
+              <div class="file-icon-box">
+                <i class="fa-solid fa-file-pdf"></i>
+              </div>
+              <div class="file-info-text">
+                <div class="file-name">${escapeHtml(msg.attachment.name)}</div>
+                <div class="file-size">${msg.attachment.size || 'Document'}</div>
+              </div>
+              <a href="${msg.attachment.url}" class="btn-file-download" download title="Download file">
+                <i class="fa-solid fa-download"></i>
+              </a>
+            </div>
+          `;
+        }
+      }
+
+      wrapper.innerHTML = `
+        <div class="message-bubble">
+          <div class="message-sender-row">
+            <span class="message-sender-name">${escapeHtml(msg.senderName)}</span>
+            <span class="role-badge ${roleClass}">${escapeHtml(msg.senderRole || 'Student')}</span>
+          </div>
+          <div class="message-text">${escapeHtml(msg.text)}</div>
+          ${attachmentHtml}
+          <div class="message-meta">
+            <span>${msg.time}</span>
+            ${isSent ? `<i class="fa-solid fa-check-double"></i>` : ''}
+          </div>
+        </div>
+      `;
+
+      stream.appendChild(wrapper);
+    });
+
+    stream.scrollTop = stream.scrollHeight;
+    setTimeout(() => {
+      if (stream) stream.scrollTop = stream.scrollHeight;
+    }, 50);
+  }
+
+  async function sendDirectChatMessage() {
+    const isMentor = DirectChatState.role === 'mentor';
+    const input = document.getElementById(isMentor ? 'directChatTextInput' : 'studentDirectTextInput');
+    if (!input || !DirectChatState.selectedContactEmail) return;
+
+    const text = input.value.trim();
+    if (!text && !DirectChatState.pendingAttachment) return;
+
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const newMsg = {
+      id: Date.now(),
+      senderEmail: DirectChatState.currentUserEmail,
+      senderName: DirectChatState.currentUserName,
+      senderRole: DirectChatState.currentUserRole.includes('TEACHER') ? 'Mentor' : (DirectChatState.currentUserRole.includes('PARENT') ? 'Parent' : 'Student'),
+      recipientEmail: DirectChatState.selectedContactEmail,
+      recipientName: DirectChatState.selectedContactName,
+      recipientRole: DirectChatState.selectedContactRole,
+      text: text || (DirectChatState.pendingAttachment ? 'Attached file' : ''),
+      time: timeStr,
+      attachment: DirectChatState.pendingAttachment ? { ...DirectChatState.pendingAttachment } : null
+    };
+
+    DirectChatState.messages.push(newMsg);
+
+    const att = DirectChatState.pendingAttachment;
+    input.value = '';
+    clearPendingAttachment(DirectChatState.role);
+
+    renderDirectChatMessages();
+
+    if (liveDirectChannel) {
+      try {
+        liveDirectChannel.postMessage({ type: 'DIRECT_MSG', message: newMsg });
+      } catch (e) {}
+    }
+    try {
+      localStorage.setItem('lms_direct_chat_sync_data', JSON.stringify({
+        type: 'DIRECT_MSG',
+        message: newMsg,
+        ts: Date.now()
+      }));
+    } catch (e) {}
+
+    const apiBase = window.API_BASE_URL || 'http://localhost:8080/api/v1';
+    try {
+      await fetch(`${apiBase}/chat/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senderEmail: newMsg.senderEmail,
+          senderName: newMsg.senderName,
+          senderRole: newMsg.senderRole,
+          recipientEmail: newMsg.recipientEmail,
+          recipientName: newMsg.recipientName,
+          recipientRole: newMsg.recipientRole,
+          textContent: text,
+          attachmentType: att ? att.type : null,
+          attachmentUrl: att ? att.url : null,
+          attachmentName: att ? att.name : null,
+          attachmentSize: att ? att.size : null
+        })
+      });
+    } catch (e) {}
+  }
+
+  function setupDirectChatInputListeners(role) {
+    const isMentor = role === 'mentor';
+    const sendBtn = document.getElementById(isMentor ? 'btnDirectSendMsg' : 'btnStudentDirectSendMsg');
+    const inputEl = document.getElementById(isMentor ? 'directChatTextInput' : 'studentDirectTextInput');
+
+    if (sendBtn) sendBtn.onclick = sendDirectChatMessage;
+    if (inputEl) {
+      inputEl.onkeydown = function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          sendDirectChatMessage();
+        }
+      };
+    }
+
+    const attachBtn = document.getElementById(isMentor ? 'btnDirectAttachToggle' : 'btnStudentDirectAttachToggle');
+    const menuPopup = document.getElementById(isMentor ? 'directChatAttachMenu' : 'studentDirectAttachMenu');
+
+    if (attachBtn && menuPopup) {
+      attachBtn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const currentDisp = window.getComputedStyle(menuPopup).display;
+        if (currentDisp === 'none') {
+          menuPopup.style.setProperty('display', 'flex', 'important');
+        } else {
+          menuPopup.style.setProperty('display', 'none', 'important');
+        }
+      };
+
+      document.addEventListener('click', function (e) {
+        if (menuPopup && !attachBtn.contains(e.target) && !menuPopup.contains(e.target)) {
+          menuPopup.style.setProperty('display', 'none', 'important');
+        }
+      });
+    }
+
+    // Photo / Image menu item click
+    const btnPhoto = document.getElementById(isMentor ? 'btnDirectAttachPhoto' : 'btnStudentDirectAttachPhoto');
+    const inputPhoto = document.getElementById(isMentor ? 'fileDirectPhoto' : 'fileStudentDirectPhoto');
+    if (btnPhoto && inputPhoto) {
+      btnPhoto.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menuPopup) menuPopup.style.setProperty('display', 'none', 'important');
+        inputPhoto.click();
+      };
+      inputPhoto.onchange = function (e) {
+        if (e.target.files && e.target.files[0]) {
+          handleSelectedFile(e.target.files[0], 'image', role);
+        }
+      };
+    }
+
+    // Document / PDF menu item click
+    const btnDoc = document.getElementById(isMentor ? 'btnDirectAttachDoc' : 'btnStudentDirectAttachDoc');
+    const inputDoc = document.getElementById(isMentor ? 'fileDirectDoc' : 'fileStudentDirectDoc');
+    if (btnDoc && inputDoc) {
+      btnDoc.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menuPopup) menuPopup.style.setProperty('display', 'none', 'important');
+        inputDoc.click();
+      };
+      inputDoc.onchange = function (e) {
+        if (e.target.files && e.target.files[0]) {
+          handleSelectedFile(e.target.files[0], 'file', role);
+        }
+      };
+    }
+
+    // Clear Attachment click
+    const btnClear = document.getElementById(isMentor ? 'btnDirectClearAttachment' : 'btnStudentDirectClearAttachment');
+    if (btnClear) {
+      btnClear.onclick = function () {
+        clearPendingAttachment(role);
+      };
+    }
+  }
+
+  function handleSelectedFile(file, type, role) {
+    const isMentor = role === 'mentor';
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      const dataUrl = e.target.result;
+      const sizeStr = formatBytes(file.size);
+
+      DirectChatState.pendingAttachment = {
+        type: type,
+        url: dataUrl,
+        name: file.name,
+        size: sizeStr
+      };
+
+      const previewBox = document.getElementById(isMentor ? 'directChatAttachmentPreview' : 'studentDirectAttachmentPreview');
+      const previewName = document.getElementById(isMentor ? 'directChatPreviewFileName' : 'studentDirectPreviewFileName');
+
+      if (previewBox && previewName) {
+        previewName.textContent = `${type === 'image' ? '📷' : '📄'} ${file.name} (${sizeStr})`;
+        previewBox.style.display = 'flex';
+        previewBox.classList.remove('hidden');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearPendingAttachment(role) {
+    const isMentor = role === 'mentor';
+    DirectChatState.pendingAttachment = null;
+
+    const previewBox = document.getElementById(isMentor ? 'directChatAttachmentPreview' : 'studentDirectAttachmentPreview');
+    if (previewBox) {
+      previewBox.style.display = 'none';
+      previewBox.classList.add('hidden');
+    }
+
+    const inputPhoto = document.getElementById(isMentor ? 'fileDirectPhoto' : 'fileStudentDirectPhoto');
+    const inputDoc = document.getElementById(isMentor ? 'fileDirectDoc' : 'fileStudentDirectDoc');
+    if (inputPhoto) inputPhoto.value = '';
+    if (inputDoc) inputDoc.value = '';
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  }
+
+  function getRoleAvatarGradient(role) {
+    if (role === 'mentor' || role === 'teacher') return 'linear-gradient(135deg, #f59e0b, #d97706)';
+    if (role === 'parent') return 'linear-gradient(135deg, #ec4899, #be185d)';
+    return 'linear-gradient(135deg, #3b82f6, #1d4ed8)';
+  }
+
+  function getRoleIcon(role) {
+    if (role === 'mentor' || role === 'teacher') return 'fa-user-tie';
+    if (role === 'parent') return 'fa-user-group';
+    return 'fa-user';
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  // ── EDUCATIONAL GAMES SECTION ENGINE ───────────────────────────────────────
+  const EDU_GAMES_POOL = [
+    {
+      id: 'phet-fractions',
+      title: 'PhET Fraction Matcher Math Lab',
+      category: 'Math',
+      gradeLevel: 'elementary',
+      gradeLabel: 'Elementary (Grades 1-5)',
+      icon: 'fa-pie-chart',
+      gradient: 'linear-gradient(135deg, #e11d48, #be123c)',
+      url: 'https://phet.colorado.edu/sims/html/fraction-matcher/latest/fraction-matcher_all.html',
+      allowIframe: true,
+      description: 'Interactive elementary math game for visual fraction matching, proportions, and shapes.',
+      tags: ['Math', 'Fractions', 'Grades 1-5']
+    },
+    {
+      id: 'phet-multiplication',
+      title: 'PhET Area Model Multiplication',
+      category: 'Math',
+      gradeLevel: 'elementary',
+      gradeLabel: 'Elementary (Grades 1-5)',
+      icon: 'fa-calculator',
+      gradient: 'linear-gradient(135deg, #d97706, #b45309)',
+      url: 'https://phet.colorado.edu/sims/html/area-model-multiplication/latest/area-model-multiplication_all.html',
+      allowIframe: true,
+      description: 'Visual multiplication and partial product math grid game for elementary students.',
+      tags: ['Math', 'Multiplication', 'Grades 1-5']
+    },
+    {
+      id: 'phet-make-ten',
+      title: 'PhET Make a Ten Addition Game',
+      category: 'Math',
+      gradeLevel: 'elementary',
+      gradeLabel: 'Elementary (Grades 1-3)',
+      icon: 'fa-cubes',
+      gradient: 'linear-gradient(135deg, #ec4899, #be185d)',
+      url: 'https://phet.colorado.edu/sims/html/make-a-ten/latest/make-a-ten_all.html',
+      allowIframe: true,
+      description: 'Hands-on addition and counting game using ten-frame blocks for primary students.',
+      tags: ['Math', 'Addition', 'Grades 1-3']
+    },
+    {
+      id: 'phet-balancing',
+      title: 'PhET Balancing Act Weight Lab',
+      category: 'STEM',
+      gradeLevel: 'middle',
+      gradeLabel: 'Middle School (Grades 6-8)',
+      icon: 'fa-scale-balanced',
+      gradient: 'linear-gradient(135deg, #ea580c, #c2410c)',
+      url: 'https://phet.colorado.edu/sims/html/balancing-act/latest/balancing-act_all.html',
+      allowIframe: true,
+      description: 'Explore torque, mass, and equilibrium balance beams with interactive weight challenges.',
+      tags: ['Physics', 'Balance', 'Middle School']
+    },
+    {
+      id: 'phet-energy',
+      title: 'PhET Energy Skate Park STEM',
+      category: 'STEM',
+      gradeLevel: 'middle',
+      gradeLabel: 'Middle & High School',
+      icon: 'fa-bolt',
+      gradient: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
+      url: 'https://phet.colorado.edu/sims/html/energy-skate-park-basics/latest/energy-skate-park-basics_all.html',
+      allowIframe: true,
+      description: 'Explore kinetic vs potential energy conservation with interactive skate ramps and friction.',
+      tags: ['STEM', 'Energy', 'Physics']
+    },
+    {
+      id: 'phet-gravity-orbits',
+      title: 'PhET Gravity & Planetary Orbits',
+      category: 'Science',
+      gradeLevel: 'middle',
+      gradeLabel: 'Middle & High School',
+      icon: 'fa-globe',
+      gradient: 'linear-gradient(135deg, #0284c7, #0369a1)',
+      url: 'https://phet.colorado.edu/sims/html/gravity-and-orbits/latest/gravity-and-orbits_all.html',
+      allowIframe: true,
+      description: 'Simulate gravitational forces, satellite trajectories, and planetary orbits in space.',
+      tags: ['Space', 'Gravity', 'Astrophysics']
+    },
+    {
+      id: 'phet-circuits',
+      title: 'PhET Circuit Construction Kit',
+      category: 'STEM',
+      gradeLevel: 'college',
+      gradeLabel: 'College & High School',
+      icon: 'fa-microchip',
+      gradient: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+      url: 'https://phet.colorado.edu/sims/html/circuit-construction-kit-dc/latest/circuit-construction-kit-dc_all.html',
+      allowIframe: true,
+      description: 'Nobel Prize physics interactive simulation for building AC/DC electronic circuits.',
+      tags: ['Physics', 'Circuits', 'STEM']
+    },
+    {
+      id: 'phet-build-atom',
+      title: 'PhET Build an Atom Science Lab',
+      category: 'Science',
+      gradeLevel: 'high',
+      gradeLabel: 'High School & Middle',
+      icon: 'fa-atom',
+      gradient: 'linear-gradient(135deg, #059669, #047857)',
+      url: 'https://phet.colorado.edu/sims/html/build-an-atom/latest/build-an-atom_all.html',
+      allowIframe: true,
+      description: 'Build protons, neutrons, and electrons to construct chemical elements on the periodic table.',
+      tags: ['Chemistry', 'Atoms', 'Science']
+    },
+    {
+      id: 'phet-graphing-lines',
+      title: 'PhET Graphing Lines & Slope Lab',
+      category: 'Math',
+      gradeLevel: 'high',
+      gradeLabel: 'High School & Middle',
+      icon: 'fa-chart-line',
+      gradient: 'linear-gradient(135deg, #0891b2, #0e7490)',
+      url: 'https://phet.colorado.edu/sims/html/graphing-lines/latest/graphing-lines_all.html',
+      allowIframe: true,
+      description: 'Interactive algebra and calculus simulation for linear equations, slope-intercept, and graphs.',
+      tags: ['Algebra', 'Slope', 'Calculus']
+    },
+    {
+      id: 'flexbox-froggy',
+      title: 'Flexbox Froggy Web Dev',
+      category: 'Coding',
+      gradeLevel: 'college',
+      gradeLabel: 'College & High School',
+      icon: 'fa-frog',
+      gradient: 'linear-gradient(135deg, #10b981, #059669)',
+      url: 'https://flexboxfroggy.com/',
+      allowIframe: true,
+      description: 'Interactive puzzle game to master CSS Flexbox layout alignment and web development logic.',
+      tags: ['CSS', 'Web Dev', 'Logic']
+    },
+    {
+      id: 'css-diner',
+      title: 'CSS Diner Selector Master',
+      category: 'Coding',
+      gradeLevel: 'college',
+      gradeLabel: 'College & High School',
+      icon: 'fa-utensils',
+      gradient: 'linear-gradient(135deg, #4f46e5, #4338ca)',
+      url: 'https://flukeout.github.io/',
+      allowIframe: true,
+      description: 'Fun coding game for learning HTML/CSS element selectors and web design syntax.',
+      tags: ['HTML', 'CSS', 'Coding']
+    },
+    {
+      id: 'puzzle-2048',
+      title: '2048 Logic & Number Arena',
+      category: 'Economics',
+      gradeLevel: 'all',
+      gradeLabel: 'All Grades & College',
+      icon: 'fa-border-all',
+      gradient: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+      url: 'https://play2048.co/',
+      allowIframe: true,
+      description: 'Classic exponential math and strategic logic puzzle game for numbers and problem solving.',
+      tags: ['Logic', 'Math', 'Puzzle']
+    }
+  ];
+
+  const EduGamesState = {
+    selectedGameId: 'phet-circuits',
+    categoryFilter: 'all',
+    gradeFilter: 'auto',
+    searchQuery: ''
+  };
+
+  window.initEduGamesSection = function () {
+    let studentObj = {};
+    try {
+      studentObj = JSON.parse(localStorage.getItem('lms_user') || '{}');
+    } catch (e) {}
+
+    let studentGrade = 3;
+    try {
+      const stored = localStorage.getItem('lms_student_grade_number');
+      if (stored) studentGrade = parseInt(stored);
+      else if (studentObj.gradeNumber) studentGrade = studentObj.gradeNumber;
+    } catch (e) {}
+
+    const isCollege = studentObj.institution && studentObj.institution.toLowerCase().includes('college');
+    const badgeEl = document.getElementById('studentEduGamesGradeBadge');
+    if (badgeEl) {
+      const instName = studentObj.institution || 'Green Park School';
+      badgeEl.textContent = isCollege ? `College Level (${instName})` : `Class ${studentGrade}rd (${instName})`;
+    }
+
+    // Auto select initial default game based on grade
+    const recommendedTier = isCollege ? 'college' : (studentGrade >= 9 ? 'high' : (studentGrade >= 6 ? 'middle' : 'elementary'));
+    const defaultGame = EDU_GAMES_POOL.find(g => g.gradeLevel === recommendedTier || g.gradeLevel === 'all') || EDU_GAMES_POOL[0];
+    EduGamesState.selectedGameId = defaultGame.id;
+
+    // Attach Category Pills listener
+    const pills = document.querySelectorAll('#eduGamesCategoryPills .edu-cat-btn');
+    pills.forEach(p => {
+      p.onclick = function () {
+        pills.forEach(x => x.classList.remove('active'));
+        p.classList.add('active');
+        EduGamesState.categoryFilter = p.getAttribute('data-cat');
+        renderEduGamesList();
+      };
+    });
+
+    // Attach Grade Filter listener
+    const gradeSelect = document.getElementById('eduGamesGradeFilter');
+    if (gradeSelect) {
+      gradeSelect.onchange = function (e) {
+        EduGamesState.gradeFilter = e.target.value;
+        renderEduGamesList();
+      };
+    }
+
+    // Attach Search listener
+    const searchInput = document.getElementById('studentEduGamesSearch');
+    if (searchInput) {
+      searchInput.oninput = function (e) {
+        EduGamesState.searchQuery = e.target.value;
+        renderEduGamesList();
+      };
+    }
+
+    // Header buttons
+    const btnRefresh = document.getElementById('btnEduGameRefresh');
+    if (btnRefresh) {
+      btnRefresh.onclick = function () {
+        const game = EDU_GAMES_POOL.find(g => g.id === EduGamesState.selectedGameId);
+        if (game) selectEduGame(game);
+      };
+    }
+
+    const btnNewTab = document.getElementById('btnEduGameNewTab');
+    if (btnNewTab) {
+      btnNewTab.onclick = function () {
+        const game = EDU_GAMES_POOL.find(g => g.id === EduGamesState.selectedGameId);
+        if (game && game.url) window.open(game.url, '_blank');
+      };
+    }
+
+    const btnFullscreen = document.getElementById('btnEduGameFullscreen');
+    if (btnFullscreen) {
+      btnFullscreen.onclick = function () {
+        const iframe = document.getElementById('eduGameIframe');
+        if (iframe) {
+          if (iframe.requestFullscreen) iframe.requestFullscreen();
+          else if (iframe.webkitRequestFullscreen) iframe.webkitRequestFullscreen();
+          else if (iframe.msRequestFullscreen) iframe.msRequestFullscreen();
+        }
+      };
+    }
+
+    const btnFallbackLaunch = document.getElementById('btnFallbackLaunch');
+    if (btnFallbackLaunch) {
+      btnFallbackLaunch.onclick = function () {
+        const game = EDU_GAMES_POOL.find(g => g.id === EduGamesState.selectedGameId);
+        if (game && game.url) window.open(game.url, '_blank');
+      };
+    }
+
+    renderEduGamesList();
+    selectEduGame(defaultGame);
+  };
+
+  function renderEduGamesList() {
+    const listContainer = document.getElementById('studentEduGamesList');
+    const countBadge = document.getElementById('eduGamesCountBadge');
+    if (!listContainer) return;
+
+    listContainer.innerHTML = '';
+
+    let studentObj = {};
+    try { studentObj = JSON.parse(localStorage.getItem('lms_user') || '{}'); } catch (e) {}
+    let studentGrade = 3;
+    try {
+      const stored = localStorage.getItem('lms_student_grade_number');
+      if (stored) studentGrade = parseInt(stored);
+      else if (studentObj.gradeNumber) studentGrade = studentObj.gradeNumber;
+    } catch (e) {}
+    const isCollege = studentObj.institution && studentObj.institution.toLowerCase().includes('college');
+    const studentTier = isCollege ? 'college' : (studentGrade >= 9 ? 'high' : (studentGrade >= 6 ? 'middle' : 'elementary'));
+
+    const q = EduGamesState.searchQuery.toLowerCase().trim();
+    const cat = EduGamesState.categoryFilter;
+    const grade = EduGamesState.gradeFilter;
+
+    const filtered = EDU_GAMES_POOL.filter(g => {
+      // Search filter
+      const matchSearch = !q || g.title.toLowerCase().includes(q) || g.description.toLowerCase().includes(q) || g.tags.some(t => t.toLowerCase().includes(q));
+      if (!matchSearch) return false;
+
+      // Category filter
+      const matchCat = (cat === 'all') || (g.category.toLowerCase() === cat.toLowerCase());
+      if (!matchCat) return false;
+
+      // Grade filter
+      if (grade === 'auto') {
+        return g.gradeLevel === studentTier || g.gradeLevel === 'all' || (studentTier === 'college' && (g.gradeLevel === 'college' || g.gradeLevel === 'high'));
+      } else if (grade !== 'all') {
+        return g.gradeLevel === grade || g.gradeLevel === 'all';
+      }
+
+      return true;
+    });
+
+    if (countBadge) countBadge.textContent = `${filtered.length} Games`;
+
+    if (filtered.length === 0) {
+      listContainer.innerHTML = `<div style="padding:16px; text-align:center; color:#94a3b8; font-size:0.85rem;">No games found matching filters.</div>`;
+      return;
+    }
+
+    filtered.forEach(g => {
+      const isSelected = g.id === EduGamesState.selectedGameId;
+      const card = document.createElement('div');
+      card.className = `game-item-card ${isSelected ? 'active' : ''}`;
+      card.onclick = function () {
+        selectEduGame(g);
+      };
+
+      card.innerHTML = `
+        <div class="game-item-icon" style="background:${g.gradient};">
+          <i class="fa-solid ${g.icon}"></i>
+        </div>
+        <div class="game-item-details">
+          <div class="game-item-title">${escapeHtml(g.title)}</div>
+          <div class="game-item-meta">
+            <span class="game-tag-pill">${escapeHtml(g.category)}</span>
+            <span class="game-tag-grade">${escapeHtml(g.gradeLabel)}</span>
+          </div>
+        </div>
+      `;
+
+      listContainer.appendChild(card);
+    });
+  }
+
+  function selectEduGame(game) {
+    if (!game) return;
+    EduGamesState.selectedGameId = game.id;
+
+    // Highlight card in list
+    const cards = document.querySelectorAll('#studentEduGamesList .game-item-card');
+    cards.forEach(c => c.classList.remove('active'));
+
+    // Update Header
+    const titleEl = document.getElementById('eduGameActiveTitle');
+    const subjectEl = document.getElementById('eduGameActiveSubject');
+    const gradeEl = document.getElementById('eduGameActiveGrade');
+    const descEl = document.getElementById('eduGameActiveDesc');
+    const iconEl = document.getElementById('eduGameActiveIcon');
+
+    if (titleEl) titleEl.textContent = game.title;
+    if (subjectEl) subjectEl.textContent = game.category;
+    if (gradeEl) gradeEl.textContent = game.gradeLabel;
+    if (descEl) descEl.textContent = game.description;
+    if (iconEl) {
+      iconEl.style.background = game.gradient;
+      iconEl.innerHTML = `<i class="fa-solid ${game.icon}"></i>`;
+    }
+
+    // Load iframe or fallback overlay
+    const iframe = document.getElementById('eduGameIframe');
+    const fallbackOverlay = document.getElementById('eduGameFallbackOverlay');
+    const fallbackTitle = document.getElementById('fallbackOverlayTitle');
+    const fallbackDesc = document.getElementById('fallbackOverlayDesc');
+
+    if (game.allowIframe) {
+      if (fallbackOverlay) fallbackOverlay.classList.add('hidden');
+      if (iframe) {
+        iframe.style.display = 'block';
+        iframe.src = game.url;
+      }
+    } else {
+      if (iframe) {
+        iframe.style.display = 'none';
+        iframe.src = 'about:blank';
+      }
+      if (fallbackOverlay) {
+        fallbackOverlay.classList.remove('hidden');
+        if (fallbackTitle) fallbackTitle.textContent = `Launch ${game.title}`;
+        if (fallbackDesc) fallbackDesc.textContent = `${game.description} Click below to open in full interactive performance window.`;
+      }
+    }
+  }
+})();
+
 

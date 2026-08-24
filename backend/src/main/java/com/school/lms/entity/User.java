@@ -41,6 +41,9 @@ public class User {
     @Column(name = "section")
     private String section;
 
+    @Column(name = "institution")
+    private String institution;
+
     @Column(name = "status")
     @Builder.Default
     private String status = "Approved";

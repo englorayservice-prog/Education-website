@@ -17,6 +17,112 @@
   margin-top: 12px;
 }
 
+/* Direct Chat & Edu Games 2-Column Full Width Override (Eliminates Right Empty White Space) */
+#mentorDirectChatView .community-layout-container,
+#studentDirectChatView .community-layout-container,
+#studentEduGamesView .community-layout-container {
+  grid-template-columns: 340px 1fr !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+/* Educational Games Category Buttons & Cards */
+.edu-cat-btn {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.edu-cat-btn:hover {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.edu-cat-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.game-item-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.game-item-card:hover {
+  background: #f8fafc;
+  border-color: #bfdbfe;
+  transform: translateY(-1px);
+}
+
+.game-item-card.active {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+}
+
+.game-item-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.game-item-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-item-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+.game-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.game-tag-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.game-tag-grade {
+  font-size: 0.675rem;
+  color: #64748b;
+}
+
 @media (max-width: 1200px) {
   .community-layout-container {
     grid-template-columns: 280px 1fr;
@@ -60,6 +166,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.channels-header.stacked-header {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px;
+  padding: 14px 16px;
 }
 
 .channels-header-title {
@@ -517,11 +631,18 @@
   color: #ffffff;
 }
 
-/* Chat Input Bar */
-.chat-input-bar {
-  padding: 14px 20px;
+.chat-input-wrapper {
+  position: relative !important;
+  overflow: visible !important;
   background: #ffffff;
   border-top: 1px solid #e2e8f0;
+  padding: 8px 16px;
+}
+
+/* Chat Input Bar */
+.chat-input-bar {
+  padding: 6px 0;
+  background: #ffffff;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -557,17 +678,17 @@
 .attachment-menu-popup {
   position: absolute;
   bottom: 65px;
-  left: 20px;
+  left: 16px;
   background: #ffffff;
   border-radius: 14px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
-  border: 1px solid #e2e8f0;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
+  border: 1px solid #cbd5e1;
   padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  z-index: 20;
-  min-width: 180px;
+  z-index: 9999 !important;
+  min-width: 190px;
 }
 
 .attachment-menu-item {
@@ -861,3 +982,40 @@
 .btn-close-lightbox:hover {
   background: rgba(255, 255, 255, 0.4);
 }
+
+/* --------------------------------------------------------------------------
+   DIRECT CHAT SPECIFIC ROLE & CONTACT BADGES
+   -------------------------------------------------------------------------- */
+.role-badge.parent {
+  background: #fbcfe8;
+  color: #9d174d;
+}
+
+.role-badge.mentor {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.role-badge.student {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.contact-card-subtext {
+  font-size: 0.775rem;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.contact-card-institution {
+  font-size: 0.7rem;
+  color: #2563eb;
+  font-weight: 600;
+  background: #eff6ff;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
