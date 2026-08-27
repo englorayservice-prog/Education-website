@@ -10,4 +10,11 @@ import java.util.List;
 public interface ChapterRepository extends JpaRepository<Chapter, Long> {
 
     List<Chapter> findByTermIdOrderByChapterNumberAsc(Long termId);
+
+    // ── School-scoped queries (multi-school isolation) ─────────────────────────
+    // Returns chapters for a term that belong to a specific school
+    List<Chapter> findByTermIdAndSchoolIdOrderByChapterNumberAsc(Long termId, Long schoolId);
+
+    // Returns all chapters owned by a specific school (for teacher/admin use)
+    List<Chapter> findBySchoolId(Long schoolId);
 }

@@ -20,9 +20,19 @@ public class TeacherService {
     private final DailyReportRepository dailyReportRepository;
     private final SubmissionRepository submissionRepository;
 
-    public DayClassDto unlockDayClass(Long classId) {
+    /**
+     * Unlock a DayClass.
+     * SCHOOL ISOLATION: Teacher can only unlock DayClasses whose chapter belongs to their school.
+     */
+    public DayClassDto unlockDayClass(Long classId, String teacherEmail) {
+        User teacher = userRepository.findByEmail(teacherEmail)
+                .orElseThrow(() -> new RuntimeException("Teacher not found"));
+
         DayClass dayClass = dayClassRepository.findById(classId)
                 .orElseThrow(() -> new RuntimeException("Day class not found"));
+
+        // ── School ownership check ─────────────────────────────────────────────
+        enforceTeacherSchoolAccess(teacher, dayClass.getChapter(), "unlock this day class");
 
         dayClass.setIsUnlocked(true);
         DayClass updated = dayClassRepository.save(dayClass);
@@ -37,9 +47,19 @@ public class TeacherService {
                 .build();
     }
 
-    public AttendanceDto markAttendance(AttendanceDto dto) {
+    /**
+     * Mark attendance for a student.
+     * SCHOOL ISOLATION: Teacher can only mark attendance for students in their own school.
+     */
+    public AttendanceDto markAttendance(AttendanceDto dto, String teacherEmail) {
+        User teacher = userRepository.findByEmail(teacherEmail)
+                .orElseThrow(() -> new RuntimeException("Teacher not found"));
+
         User student = userRepository.findById(dto.getStudentId())
                 .orElseThrow(() -> new RuntimeException("Student not found"));
+
+        // ── School ownership check ─────────────────────────────────────────────
+        enforceTeacherStudentSameSchool(teacher, student, "mark attendance for");
 
         DayClass dayClass = dayClassRepository.findById(dto.getDayClassId())
                 .orElseThrow(() -> new RuntimeException("Day class not found"));
@@ -65,9 +85,19 @@ public class TeacherService {
                 .build();
     }
 
-    public DailyReportDto createDailyReport(DailyReportDto dto) {
+    /**
+     * Create a daily report for a student.
+     * SCHOOL ISOLATION: Teacher can only report on students in their own school.
+     */
+    public DailyReportDto createDailyReport(DailyReportDto dto, String teacherEmail) {
+        User teacher = userRepository.findByEmail(teacherEmail)
+                .orElseThrow(() -> new RuntimeException("Teacher not found"));
+
         User student = userRepository.findById(dto.getStudentId())
                 .orElseThrow(() -> new RuntimeException("Student not found"));
+
+        // ── School ownership check ─────────────────────────────────────────────
+        enforceTeacherStudentSameSchool(teacher, student, "create a daily report for");
 
         DayClass dayClass = dayClassRepository.findById(dto.getDayClassId())
                 .orElseThrow(() -> new RuntimeException("Day class not found"));
@@ -95,9 +125,20 @@ public class TeacherService {
                 .build();
     }
 
-    public SubmissionDto reviewSubmission(Long submissionId, Integer score, String feedback, SubmissionStatus status) {
+    /**
+     * Review (score/feedback) a student submission.
+     * SCHOOL ISOLATION: Teacher can only review submissions from students in their school.
+     */
+    public SubmissionDto reviewSubmission(Long submissionId, Integer score, String feedback,
+                                          SubmissionStatus status, String teacherEmail) {
+        User teacher = userRepository.findByEmail(teacherEmail)
+                .orElseThrow(() -> new RuntimeException("Teacher not found"));
+
         Submission submission = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new RuntimeException("Submission not found"));
+
+        // ── School ownership check ─────────────────────────────────────────────
+        enforceTeacherStudentSameSchool(teacher, submission.getStudent(), "review submission of");
 
         submission.setScore(score);
         submission.setTeacherFeedback(feedback);
@@ -117,5 +158,37 @@ public class TeacherService {
                 .teacherFeedback(saved.getTeacherFeedback())
                 .submittedAt(saved.getSubmittedAt())
                 .build();
+    }
+
+    // ── Private school isolation helpers ─────────────────────────────────────────
+
+    /**
+     * Verifies that a teacher's school matches the chapter's school.
+     * Global admins (school == null) bypass this check.
+     * Throws 403-like RuntimeException if mismatch.
+     */
+    private void enforceTeacherSchoolAccess(User teacher, Chapter chapter, String action) {
+        if (teacher.getRole() == Role.ROLE_ADMIN) return; // Global admin — no restriction
+        School teacherSchool = teacher.getSchool();
+        School chapterSchool = chapter != null ? chapter.getSchool() : null;
+        if (teacherSchool != null && chapterSchool != null
+                && !teacherSchool.getId().equals(chapterSchool.getId())) {
+            throw new RuntimeException("FORBIDDEN: You do not have permission to " + action + " for another school.");
+        }
+    }
+
+    /**
+     * Verifies that a teacher and student belong to the same school.
+     * Global admins (school == null) bypass this check.
+     * Throws 403-like RuntimeException if mismatch.
+     */
+    private void enforceTeacherStudentSameSchool(User teacher, User student, String action) {
+        if (teacher.getRole() == Role.ROLE_ADMIN) return; // Global admin — no restriction
+        School teacherSchool = teacher.getSchool();
+        School studentSchool = student.getSchool();
+        if (teacherSchool != null && studentSchool != null
+                && !teacherSchool.getId().equals(studentSchool.getId())) {
+            throw new RuntimeException("FORBIDDEN: You do not have permission to " + action + " a student from another school.");
+        }
     }
 }

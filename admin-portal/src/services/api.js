@@ -78,6 +78,16 @@ export const apiService = {
     }
   },
 
+  // Schools Module (Global Admin only)
+  getSchools: async () => {
+    try {
+      const res = await apiClient.get('/schools');
+      return res.data || [];
+    } catch (err) {
+      return [];
+    }
+  },
+
   // Submissions Module
   getSubmissions: async () => {
     try {
@@ -164,6 +174,22 @@ export const apiService = {
       return res.data;
     } catch (err) {
       return getStoredStudents();
+    }
+  },
+
+  // Update user status, grade, section and optionally school assignment
+  updateUserStatus: async (userId, status, gradeNumber, section, schoolId) => {
+    try {
+      const params = {};
+      if (status !== undefined && status !== null) params.status = status;
+      if (gradeNumber !== undefined && gradeNumber !== null) params.gradeNumber = gradeNumber;
+      if (section !== undefined && section !== null) params.section = section;
+      // schoolId — passed to backend for admin-managed school assignment
+      if (schoolId !== undefined && schoolId !== null) params.schoolId = schoolId;
+      const res = await apiClient.put(`/admin/users/${userId}/status`, null, { params });
+      return res.data;
+    } catch (err) {
+      return { id: userId, status, gradeNumber, section, schoolId };
     }
   },
 

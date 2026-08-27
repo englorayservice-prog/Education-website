@@ -12,7 +12,7 @@ export const CoursesPage = () => {
   const fetchCourses = async () => {
     try {
       const data = await apiService.getCourses();
-      setCourses(data);
+      setCourses(data || []);
     } catch (err) {
       console.error(err);
     }
@@ -20,42 +20,51 @@ export const CoursesPage = () => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '800' }}>Courses & Curriculum Module</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '2px' }}>
-            Grade 3 to Grade 10 course overview, enrolled student counts, and curriculum analytics.
-          </p>
+      {/* Hero Banner (Reference 1 Bottom Left Image) */}
+      <div className="hero-banner hero-courses">
+        <div className="hero-content">
+          <h1>Courses & Curriculum</h1>
+          <p>Grade 3 to Grade 10 overview, enrolled student counts and curriculum analytics.</p>
+        </div>
+        <div className="hero-graphic-badge">
+          <i className="fa-solid fa-graduation-cap"></i>
         </div>
       </div>
 
-      <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+      {/* Course Cards Responsive Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
         {courses.map((course) => (
-          <div key={course.id} className="panel-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div key={course.id || course.gradeNumber} className="panel-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px' }}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <span className="badge badge-unlocked">Class {course.gradeNumber}</span>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{course.enrolledStudents} Students Enrolled</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '500' }}>
+                  {course.enrolledStudents || 0} Enrolled
+                </span>
               </div>
 
-              <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '8px' }}>{course.gradeName}</h3>
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '18px' }}>
-                Comprehensive curriculum spanning {course.totalChapters} structured chapters with interactive quizzes and practical tasks.
+              <h3 style={{ fontSize: '16px', fontWeight: '700', marginBottom: '6px', color: 'var(--text-primary)' }}>
+                {course.gradeName || `Class ${course.gradeNumber} Curriculum`}
+              </h3>
+              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: '1.4' }}>
+                Comprehensive curriculum spanning {course.totalChapters || 0} structured chapters with interactive quizzes and practical tasks.
               </p>
 
-              <div style={{ marginBottom: '18px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                  <span>Overall Curriculum Completion</span>
-                  <strong>{course.completionPercentage}%</strong>
+              <div style={{ marginBottom: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px', color: 'var(--text-muted)' }}>
+                  <span>Completion</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{course.completionPercentage || 0}%</strong>
                 </div>
-                <div style={{ background: 'var(--border-color)', height: '8px', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${course.completionPercentage}%`, background: 'linear-gradient(90deg, #3b82f6, #10b981)', height: '100%' }}></div>
+                <div style={{ background: 'var(--bg-subtle)', height: '6px', borderRadius: '4px', overflow: 'hidden' }}>
+                  <div style={{ width: `${course.completionPercentage || 0}%`, background: 'linear-gradient(90deg, #10b981, #14b8a6)', height: '100%' }}></div>
                 </div>
               </div>
             </div>
 
-            <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{course.totalChapters} Chapters Active</span>
+            <div style={{ paddingTop: '12px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                {course.totalChapters || 0} Chapters Active
+              </span>
               <button className="btn btn-outline btn-sm" onClick={() => setSelectedCourse(course)}>
                 <i className="fa-solid fa-eye"></i> View Curriculum
               </button>
@@ -64,15 +73,15 @@ export const CoursesPage = () => {
         ))}
       </div>
 
-      {/* View Curriculum Detail Modal */}
+      {/* Curriculum Modal */}
       {selectedCourse && (
         <div className="modal-backdrop" onClick={() => setSelectedCourse(null)}>
-          <div className="modal-container" style={{ maxWidth: '780px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-container" style={{ maxWidth: '680px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h3 style={{ fontSize: '20px', fontWeight: '700' }}>Curriculum Details: {selectedCourse.gradeName}</h3>
+                <h3 style={{ fontSize: '17px', fontWeight: '700' }}>{selectedCourse.gradeName}</h3>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Enrolled Students: {selectedCourse.enrolledStudents} • Total Active Chapters: {selectedCourse.totalChapters}
+                  Enrolled Students: {selectedCourse.enrolledStudents || 0} • Active Chapters: {selectedCourse.totalChapters || 0}
                 </span>
               </div>
               <button className="icon-btn" onClick={() => setSelectedCourse(null)}>
@@ -82,18 +91,16 @@ export const CoursesPage = () => {
 
             <div className="modal-body">
               {!selectedCourse.chapters || selectedCourse.chapters.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
-                  <i className="fa-solid fa-folder-open" style={{ fontSize: '40px', marginBottom: '12px', display: 'block', color: 'var(--primary)' }}></i>
-                  <h4 style={{ fontSize: '16px', color: 'var(--text-primary)', marginBottom: '4px' }}>No Active Chapters Uploaded</h4>
-                  <p style={{ fontSize: '13px' }}>
-                    Curriculum for {selectedCourse.gradeName} has not been seeded or created yet in the database.
-                  </p>
+                <div style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--text-muted)' }}>
+                  <i className="fa-solid fa-folder-open" style={{ fontSize: '36px', marginBottom: '10px', display: 'block', color: 'var(--success)' }}></i>
+                  <div style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: '600' }}>No Active Chapters</div>
+                  <div style={{ fontSize: '12px', marginTop: '4px' }}>Curriculum for this class has not been created yet.</div>
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   {selectedCourse.chapters.map((ch) => (
-                    <div key={ch.id} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '18px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div key={ch.id} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                         <span className="badge badge-unlocked">Chapter {ch.chapterNumber}</span>
                         {ch.isLocked ? (
                           <span className="badge badge-rejected"><i className="fa-solid fa-lock"></i> Locked</span>
@@ -102,24 +109,17 @@ export const CoursesPage = () => {
                         )}
                       </div>
 
-                      <h4 style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '6px' }}>{ch.title}</h4>
-                      <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>{ch.description}</p>
+                      <h4 style={{ fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '4px' }}>{ch.title}</h4>
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '10px' }}>{ch.description}</p>
 
                       {ch.dayClasses && ch.dayClasses.length > 0 && (
-                        <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--border-color)' }}>
-                          <span style={{ fontSize: '11px', fontWeight: '700', color: 'var(--dark-navy)', textTransform: 'uppercase', display: 'block', marginBottom: '8px' }}>
-                            Day Classes & Covered Topics ({ch.dayClasses.length} Classes)
-                          </span>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            {ch.dayClasses.map((dc) => (
-                              <div key={dc.id} style={{ background: 'var(--bg-card)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
-                                <div style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{dc.topicTitle}</div>
-                                {dc.topicDescription && (
-                                  <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>{dc.topicDescription}</div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '10px', borderTop: '1px solid var(--border-color)' }}>
+                          {ch.dayClasses.map((dc) => (
+                            <div key={dc.id} style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <i className="fa-solid fa-book-open" style={{ color: 'var(--success)' }}></i>
+                              <span>{dc.topicTitle}</span>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -130,7 +130,7 @@ export const CoursesPage = () => {
 
             <div className="modal-footer">
               <button className="btn btn-primary" onClick={() => setSelectedCourse(null)}>
-                Close Curriculum View
+                Close Curriculum
               </button>
             </div>
           </div>

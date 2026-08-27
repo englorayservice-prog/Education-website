@@ -32,9 +32,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleRuntimeException(RuntimeException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", LocalDateTime.now());
+        String msg = ex.getMessage() != null ? ex.getMessage() : "Unexpected error";
+
+        // ── School isolation and access control errors → 403 Forbidden ────────
+        if (msg.startsWith("FORBIDDEN") || msg.startsWith("ACCESS_DENIED")) {
+            body.put("status", HttpStatus.FORBIDDEN.value());
+            body.put("error", "Forbidden");
+            body.put("message", msg);
+            return new ResponseEntity<>(body, HttpStatus.FORBIDDEN);
+        }
+
         body.put("status", HttpStatus.BAD_REQUEST.value());
         body.put("error", "Bad Request");
-        body.put("message", ex.getMessage());
+        body.put("message", msg);
         return new ResponseEntity<>(body, HttpStatus.BAD_REQUEST);
     }
 

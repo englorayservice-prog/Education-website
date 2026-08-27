@@ -38,4 +38,11 @@ public class Chapter {
     @OneToMany(mappedBy = "chapter", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<DayClass> dayClasses = new ArrayList<>();
+
+    // ── School isolation (added for multi-school support) ──────────────────────
+    // Nullable initially; DataInitializer backfills existing chapters to Green Park School.
+    // All new chapters created via teacher API are tagged with teacher.school automatically.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id")
+    private School school;
 }

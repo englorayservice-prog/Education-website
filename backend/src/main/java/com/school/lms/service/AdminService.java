@@ -22,6 +22,7 @@ public class AdminService {
     private final GradeRepository gradeRepository;
     private final DayClassRepository dayClassRepository;
     private final StudentProgressRepository studentProgressRepository;
+    private final SchoolRepository schoolRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminService(
@@ -31,6 +32,7 @@ public class AdminService {
             GradeRepository gradeRepository,
             DayClassRepository dayClassRepository,
             StudentProgressRepository studentProgressRepository,
+            SchoolRepository schoolRepository,
             PasswordEncoder passwordEncoder) {
         this.chapterRepository = chapterRepository;
         this.submissionRepository = submissionRepository;
@@ -38,6 +40,7 @@ public class AdminService {
         this.gradeRepository = gradeRepository;
         this.dayClassRepository = dayClassRepository;
         this.studentProgressRepository = studentProgressRepository;
+        this.schoolRepository = schoolRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -57,23 +60,40 @@ public class AdminService {
                 .build();
     }
 
-    public AdminDashboardStatsDto getDashboardStats() {
-        long totalStudents = userRepository.findByRole(Role.ROLE_STUDENT).size();
+    /**
+     * Dashboard stats.
+     * SCHOOL ISOLATION: If callerEmail is a TEACHER, stats are scoped to their school.
+     *                   ROLE_ADMIN sees global stats.
+     */
+    public AdminDashboardStatsDto getDashboardStats(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
+        List<User> students = callerSchool != null
+                ? userRepository.findByRoleAndSchoolId(Role.ROLE_STUDENT, callerSchool.getId())
+                : userRepository.findByRole(Role.ROLE_STUDENT);
+
+        long totalStudents = students.size();
         long activeStudents = totalStudents;
-        long pendingSubmissions = submissionRepository.findAll().stream()
-                .filter(s -> s.getStatus() == SubmissionStatus.SUBMITTED)
-                .count();
-        long approvedToday = submissionRepository.findAll().stream()
-                .filter(s -> s.getStatus() == SubmissionStatus.REVIEWED || s.getStatus() == SubmissionStatus.GRADED)
-                .count();
-        long rejectedToday = submissionRepository.findAll().stream()
-                .filter(s -> s.getStatus() == SubmissionStatus.REJECTED)
-                .count();
-        long chaptersUnlocked = chapterRepository.findAll().stream()
-                .filter(c -> Boolean.FALSE.equals(c.getIsLocked()))
-                .count();
+
+        List<Submission> allSubmissions = submissionRepository.findAll();
+        // For school-scoped callers, filter submissions by school
+        if (callerSchool != null) {
+            Set<Long> schoolStudentIds = students.stream().map(User::getId).collect(Collectors.toSet());
+            allSubmissions = allSubmissions.stream()
+                    .filter(s -> s.getStudent() != null && schoolStudentIds.contains(s.getStudent().getId()))
+                    .collect(Collectors.toList());
+        }
+
+        long pendingSubmissions = allSubmissions.stream().filter(s -> s.getStatus() == SubmissionStatus.SUBMITTED).count();
+        long approvedToday = allSubmissions.stream().filter(s -> s.getStatus() == SubmissionStatus.REVIEWED || s.getStatus() == SubmissionStatus.GRADED).count();
+        long rejectedToday = allSubmissions.stream().filter(s -> s.getStatus() == SubmissionStatus.REJECTED).count();
+
+        List<Chapter> allChapters = callerSchool != null
+                ? chapterRepository.findBySchoolId(callerSchool.getId())
+                : chapterRepository.findAll();
+        long chaptersUnlocked = allChapters.stream().filter(c -> Boolean.FALSE.equals(c.getIsLocked())).count();
         long coursesCount = gradeRepository.count();
-        double attendancePercentage = totalStudents > 0 ? 100.0 : 0.0;
 
         return AdminDashboardStatsDto.builder()
                 .totalStudents(totalStudents)
@@ -83,14 +103,29 @@ public class AdminService {
                 .rejectedToday(rejectedToday)
                 .chaptersUnlocked(chaptersUnlocked)
                 .coursesCount(coursesCount)
-                .attendancePercentage(attendancePercentage)
+                .attendancePercentage(totalStudents > 0 ? 100.0 : 0.0)
                 .build();
     }
 
-    public List<AdminSubmissionDto> getAllSubmissions() {
-        return submissionRepository.findAll().stream()
-                .map(this::mapToAdminSubmissionDto)
-                .collect(Collectors.toList());
+    /**
+     * Get all submissions.
+     * SCHOOL ISOLATION: Teacher sees only their school's submissions. Admin sees all.
+     */
+    public List<AdminSubmissionDto> getAllSubmissions(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
+        List<Submission> submissions = submissionRepository.findAll();
+
+        if (callerSchool != null) {
+            final Long schoolId = callerSchool.getId();
+            submissions = submissions.stream()
+                    .filter(s -> s.getStudent() != null && s.getStudent().getSchool() != null
+                            && s.getStudent().getSchool().getId().equals(schoolId))
+                    .collect(Collectors.toList());
+        }
+
+        return submissions.stream().map(this::mapToAdminSubmissionDto).collect(Collectors.toList());
     }
 
     public AdminSubmissionDto getSubmissionById(Long id) {
@@ -99,7 +134,7 @@ public class AdminService {
         return mapToAdminSubmissionDto(submission);
     }
 
-        public AdminSubmissionDto approveSubmission(Long id, Integer score, String feedback) {
+    public AdminSubmissionDto approveSubmission(Long id, Integer score, String feedback) {
         Submission submission = submissionRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Submission not found with ID: " + id));
 
@@ -110,7 +145,6 @@ public class AdminService {
 
         Submission saved = submissionRepository.save(submission);
 
-        // Update student progress quiz score in DB
         if (saved.getStudent() != null && saved.getDayClass() != null) {
             Optional<StudentProgress> spOpt = studentProgressRepository.findByStudentIdAndDayClassId(saved.getStudent().getId(), saved.getDayClass().getId());
             if (spOpt.isPresent()) {
@@ -120,9 +154,7 @@ public class AdminService {
             }
         }
 
-        // Chapter unlock workflow integration
         unlockNextClassForStudent(saved.getStudent(), saved.getDayClass());
-
         return mapToAdminSubmissionDto(saved);
     }
 
@@ -160,14 +192,59 @@ public class AdminService {
         }
     }
 
-    public List<AdminStudentDto> getAllStudents() {
-        List<User> students = userRepository.findByRole(Role.ROLE_STUDENT);
+    /**
+     * Get all students.
+     * SCHOOL ISOLATION: Teacher sees only their school's students. Admin sees all.
+     */
+    public List<AdminStudentDto> getAllStudents(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
+        List<User> students = callerSchool != null
+                ? userRepository.findByRoleAndSchoolId(Role.ROLE_STUDENT, callerSchool.getId())
+                : userRepository.findByRole(Role.ROLE_STUDENT);
+
         return students.stream().map(this::mapUserToStudentDto).collect(Collectors.toList());
     }
 
-    public List<AdminStudentDto> getAllParents() {
-        List<User> parents = userRepository.findByRole(Role.ROLE_PARENT);
+    /**
+     * Get all parents.
+     * SCHOOL ISOLATION: Teacher sees only their school's parents. Admin sees all.
+     */
+    public List<AdminStudentDto> getAllParents(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
+        List<User> parents = callerSchool != null
+                ? userRepository.findByRoleAndSchoolId(Role.ROLE_PARENT, callerSchool.getId())
+                : userRepository.findByRole(Role.ROLE_PARENT);
+
         return parents.stream().map(this::mapUserToStudentDto).collect(Collectors.toList());
+    }
+
+    /**
+     * Get pending approval users.
+     * SCHOOL ISOLATION: Teacher sees only pending users for their school. Admin sees all.
+     */
+    public List<AdminStudentDto> getPendingUsers(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
+        List<User> pendingUsers;
+        if (callerSchool != null) {
+            List<User> pendingStudents = userRepository.findByRoleAndSchoolIdAndStatus(Role.ROLE_STUDENT, callerSchool.getId(), "Pending");
+            List<User> pendingParents = userRepository.findByRoleAndSchoolIdAndStatus(Role.ROLE_PARENT, callerSchool.getId(), "Pending");
+            pendingUsers = new ArrayList<>();
+            pendingUsers.addAll(pendingStudents);
+            pendingUsers.addAll(pendingParents);
+        } else {
+            List<User> allUsers = userRepository.findAll();
+            pendingUsers = allUsers.stream()
+                    .filter(u -> "Pending".equalsIgnoreCase(u.getStatus()))
+                    .collect(Collectors.toList());
+        }
+
+        return pendingUsers.stream().map(this::mapUserToStudentDto).collect(Collectors.toList());
     }
 
     private AdminStudentDto mapUserToStudentDto(User s) {
@@ -188,6 +265,8 @@ public class AdminService {
             classNum = subs.get(0).getDayClass().getDayNumber();
         }
 
+        School school = s.getSchool();
+
         return AdminStudentDto.builder()
                 .id(s.getId())
                 .fullName(s.getFullName())
@@ -201,10 +280,15 @@ public class AdminService {
                 .submissionsCount(subsCount)
                 .section(s.getSection() != null ? s.getSection() : "")
                 .status(s.getStatus() != null ? s.getStatus() : "Approved")
+                .schoolId(school != null ? school.getId() : null)
+                .schoolName(school != null ? school.getName() : null)
                 .build();
     }
 
-    public AdminStudentDto updateUserStatus(Long userId, String status, Integer gradeNumber, String section) {
+    /**
+     * Update user status, grade, section and school.
+     */
+    public AdminStudentDto updateUserStatus(Long userId, String status, Integer gradeNumber, String section, Long schoolId) {
         User u = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found: " + userId));
         if (status != null) u.setStatus(status);
@@ -212,6 +296,11 @@ public class AdminService {
         if (gradeNumber != null) {
             Grade g = gradeRepository.findByGradeNumber(gradeNumber).orElse(null);
             if (g != null) u.setGrade(g);
+        }
+        // ── School assignment (admin only) ─────────────────────────────────────
+        if (schoolId != null) {
+            School s = schoolRepository.findById(schoolId).orElse(null);
+            if (s != null) u.setSchool(s);
         }
         User saved = userRepository.save(u);
         return mapUserToStudentDto(saved);
@@ -221,7 +310,14 @@ public class AdminService {
         userRepository.deleteById(userId);
     }
 
-    public List<AdminCourseDto> getAllCourses() {
+    /**
+     * Get all courses.
+     * SCHOOL ISOLATION: Teacher sees only chapters for their school. Admin sees all.
+     */
+    public List<AdminCourseDto> getAllCourses(String callerEmail) {
+        User caller = userRepository.findByEmail(callerEmail).orElse(null);
+        School callerSchool = (caller != null && caller.getRole() != Role.ROLE_ADMIN) ? caller.getSchool() : null;
+
         List<Grade> grades = gradeRepository.findAll();
         return grades.stream().map(g -> {
             List<ChapterDto> chapterDtos = new ArrayList<>();
@@ -229,6 +325,11 @@ public class AdminService {
                 for (Term t : g.getTerms()) {
                     if (t.getChapters() != null) {
                         for (Chapter c : t.getChapters()) {
+                            // ── School filter ─────────────────────────────────
+                            if (callerSchool != null && c.getSchool() != null
+                                    && !c.getSchool().getId().equals(callerSchool.getId())) {
+                                continue; // Skip chapters from other schools
+                            }
                             List<DayClassDto> dayClassDtos = new ArrayList<>();
                             if (c.getDayClasses() != null) {
                                 for (DayClass dc : c.getDayClasses()) {
@@ -254,7 +355,11 @@ public class AdminService {
                 }
             }
 
-            long enrolled = userRepository.findByRole(Role.ROLE_STUDENT).stream()
+            List<User> allStudents = callerSchool != null
+                    ? userRepository.findByRoleAndSchoolId(Role.ROLE_STUDENT, callerSchool.getId())
+                    : userRepository.findByRole(Role.ROLE_STUDENT);
+
+            long enrolled = allStudents.stream()
                     .filter(s -> s.getGrade() != null && s.getGrade().getId().equals(g.getId()))
                     .count();
 
@@ -281,16 +386,21 @@ public class AdminService {
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new RuntimeException("Email already registered: " + request.getEmail());
         }
+        School school = null;
+        if (request.getSchoolId() != null) {
+            school = schoolRepository.findById(request.getSchoolId()).orElse(null);
+        }
         User user = User.builder()
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .fullName(request.getFullName())
                 .role(request.getRole() != null ? request.getRole() : Role.ROLE_ADMIN)
+                .school(school)
                 .build();
         return userRepository.save(user);
     }
 
-            private AdminSubmissionDto mapToAdminSubmissionDto(Submission s) {
+    private AdminSubmissionDto mapToAdminSubmissionDto(Submission s) {
         DayClass dayClass = s.getDayClass();
         Chapter chapter = dayClass != null ? dayClass.getChapter() : null;
         User student = s.getStudent();
@@ -313,7 +423,6 @@ public class AdminService {
             gn = termGrade != null ? termGrade.getGradeNumber() : 5;
         }
 
-        // Fetch original quiz score from student progress if available
         Integer originalQuizScore = null;
         if (student != null && dayClass != null) {
             Optional<StudentProgress> spOpt = studentProgressRepository.findByStudentIdAndDayClassId(student.getId(), dayClass.getId());

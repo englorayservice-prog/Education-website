@@ -15,11 +15,11 @@ export const SubmissionsPage = ({ searchFilter }) => {
 
   useEffect(() => {
     fetchSubmissions();
-    const interval = setInterval(fetchSubmissions, 4000); // 4s real-time poll from backend
+    const interval = setInterval(fetchSubmissions, 4000);
     return () => clearInterval(interval);
   }, []);
 
-    const fetchSubmissions = async () => {
+  const fetchSubmissions = async () => {
     try {
       const data = await apiService.getSubmissions();
       const map = new Map();
@@ -35,8 +35,8 @@ export const SubmissionsPage = ({ searchFilter }) => {
         if (!existing) {
           map.set(key, { ...sub, gradeNumber: gn, dayNumber: day });
         } else {
-          const isNewApproved = sub.status === 'GRADED' || sub.status === 'REVIEWED' || sub.status === 'APPROVED' || sub.status === 'Approved';
-          const isExistingApproved = existing.status === 'GRADED' || existing.status === 'REVIEWED' || existing.status === 'APPROVED' || existing.status === 'Approved';
+          const isNewApproved = sub.status === 'GRADED' || sub.status === 'REVIEWED' || sub.status === 'APPROVED';
+          const isExistingApproved = existing.status === 'GRADED' || existing.status === 'REVIEWED' || existing.status === 'APPROVED';
 
           if (isNewApproved && !isExistingApproved) {
             map.set(key, { ...sub, gradeNumber: gn, dayNumber: day });
@@ -53,7 +53,7 @@ export const SubmissionsPage = ({ searchFilter }) => {
     }
   };
 
-    const handleOpenModal = (sub) => {
+  const handleOpenModal = (sub) => {
     setSelectedSubmission(sub);
     const scoreVal = sub.quizScore !== undefined && sub.quizScore !== null 
       ? sub.quizScore 
@@ -69,7 +69,6 @@ export const SubmissionsPage = ({ searchFilter }) => {
       await apiService.approveSubmission(selectedSubmission.id, reviewerScore, reviewerFeedback);
       setSelectedSubmission(null);
       fetchSubmissions();
-      window.dispatchEvent(new Event('storage'));
     } catch (err) {
       alert('Error approving submission: ' + err.message);
     } finally {
@@ -81,10 +80,9 @@ export const SubmissionsPage = ({ searchFilter }) => {
     if (!selectedSubmission) return;
     setActionLoading(true);
     try {
-      await apiService.rejectSubmission(selectedSubmission.id, reviewerFeedback || 'Rejected. Please review requirements and resubmit.');
+      await apiService.rejectSubmission(selectedSubmission.id, reviewerFeedback || 'Needs correction. Please re-upload.');
       setSelectedSubmission(null);
       fetchSubmissions();
-      window.dispatchEvent(new Event('storage'));
     } catch (err) {
       alert('Error rejecting submission: ' + err.message);
     } finally {
@@ -99,14 +97,13 @@ export const SubmissionsPage = ({ searchFilter }) => {
     return sub.gradeNumber || 5;
   };
 
-
-  // Filter & Sort Logic
   const filteredSubmissions = submissions.filter((sub) => {
     const query = (searchFilter || '').toLowerCase();
     const matchesSearch =
-      sub.studentName.toLowerCase().includes(query) ||
-      sub.chapterTitle.toLowerCase().includes(query) ||
-      sub.fileName.toLowerCase().includes(query);
+      (sub.studentName || '').toLowerCase().includes(query) ||
+      (sub.studentEmail || '').toLowerCase().includes(query) ||
+      (sub.chapterTitle || '').toLowerCase().includes(query) ||
+      (sub.fileName || '').toLowerCase().includes(query);
 
     const matchesStatus =
       statusFilter === 'ALL' ||
@@ -120,7 +117,7 @@ export const SubmissionsPage = ({ searchFilter }) => {
   });
 
   const getStatusBadge = (status) => {
-    if (status === 'SUBMITTED') return <span className="badge badge-pending"><i className="fa-solid fa-clock"></i> Pending Review</span>;
+    if (status === 'SUBMITTED') return <span className="badge badge-pending"><i className="fa-solid fa-clock"></i> Pending</span>;
     if (status === 'GRADED' || status === 'REVIEWED') return <span className="badge badge-approved"><i className="fa-solid fa-check"></i> Approved</span>;
     if (status === 'REJECTED') return <span className="badge badge-rejected"><i className="fa-solid fa-xmark"></i> Rejected</span>;
     return <span className="badge badge-unlocked">{status}</span>;
@@ -128,124 +125,154 @@ export const SubmissionsPage = ({ searchFilter }) => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '800' }}>Student Submissions Module</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '2px' }}>
-            Read existing submission records, review student worksheets, and execute Chapter Unlock Workflow.
-          </p>
+      {/* Hero Banner (Reference 1 Top Left Image) */}
+      <div className="hero-banner hero-submissions">
+        <div className="hero-content">
+          <h1>Student Submissions</h1>
+          <p>Review student worksheets and submission records.</p>
         </div>
-        <button className="btn btn-outline" onClick={fetchSubmissions}>
-          <i className="fa-solid fa-rotate"></i> Refresh Sync
+        <div className="hero-graphic-badge">
+          <i className="fa-solid fa-folder-open"></i>
+        </div>
+      </div>
+
+      {/* Action Bar / Refresh Sync */}
+      <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '16px' }}>
+        <button
+          className="btn btn-outline"
+          onClick={fetchSubmissions}
+          style={{ width: '100%', justifyContent: 'space-between', borderRadius: 'var(--radius-md)', padding: '12px 18px' }}
+        >
+          <span style={{ fontWeight: '600' }}>Refresh Sync</span>
+          <i className="fa-solid fa-rotate-right" style={{ color: 'var(--primary)' }}></i>
         </button>
       </div>
 
-      {/* Filters Toolbar */}
-      <div className="panel-card" style={{ padding: '16px 24px', marginBottom: '24px' }}>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600', marginRight: '8px' }}>STATUS:</span>
-            <select
-              className="form-control"
-              style={{ width: '160px', display: 'inline-block' }}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="PENDING">Pending Only</option>
-              <option value="APPROVED">Approved Only</option>
-              <option value="REJECTED">Rejected Only</option>
-            </select>
-          </div>
+      {/* Filter Control Bar */}
+      <div className="filter-bar">
+        <div style={{ flex: 1, minWidth: '140px' }}>
+          <label className="form-label" style={{ marginBottom: '4px', fontSize: '11px' }}>Status</label>
+          <select
+            className="form-control"
+            style={{ borderRadius: 'var(--radius-pill)', padding: '8px 14px' }}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="PENDING">Pending Only</option>
+            <option value="APPROVED">Approved Only</option>
+            <option value="REJECTED">Rejected Only</option>
+          </select>
+        </div>
 
-          <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600', marginRight: '8px' }}>CLASS / GRADE:</span>
-            <select
-              className="form-control"
-              style={{ width: '160px', display: 'inline-block' }}
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-            >
-              <option value="ALL">All Grades</option>
-              <option value="3">Grade 3</option>
-              <option value="4">Grade 4</option>
-              <option value="5">Grade 5</option>
-            </select>
-          </div>
-
-          <div style={{ marginLeft: 'auto', color: 'var(--text-secondary)', fontSize: '13px' }}>
-            Showing <strong>{filteredSubmissions.length}</strong> of <strong>{submissions.length}</strong> records
-          </div>
+        <div style={{ flex: 1, minWidth: '140px' }}>
+          <label className="form-label" style={{ marginBottom: '4px', fontSize: '11px' }}>Class / Grade</label>
+          <select
+            className="form-control"
+            style={{ borderRadius: 'var(--radius-pill)', padding: '8px 14px' }}
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+          >
+            <option value="ALL">All Grades</option>
+            <option value="3">Grade 3</option>
+            <option value="4">Grade 4</option>
+            <option value="5">Grade 5</option>
+          </select>
         </div>
       </div>
 
-      {/* Submissions Data Table */}
-      <div className="panel-card" style={{ padding: '0', overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Student Email</th>
-                <th>Grade / Class</th>
-                <th>Submitted At</th>
-                <th>Status</th>
-                <th>Reviewer Notes</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredSubmissions.length === 0 ? (
-                <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    <i className="fa-solid fa-folder-open" style={{ fontSize: '36px', marginBottom: '10px', display: 'block' }}></i>
-                    No student submissions found matching current criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredSubmissions.map((sub) => (
-                  <tr key={sub.id}>
-                    <td>
-                      <div style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{sub.studentEmail}</div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>File: {sub.fileName}</div>
-                    </td>
-                    <td>
-                      <span className="badge badge-unlocked">Grade {getStudentGradeNumber(sub)} - Class {sub.dayNumber || 1}</span>
-                    </td>
-                    <td style={{ fontSize: '12px' }}>
-                      {new Date(sub.submittedAt).toLocaleDateString()} • {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td>{getStatusBadge(sub.status)}</td>
-                    <td style={{ fontSize: '12px', maxWidth: '220px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {sub.teacherFeedback ? (
-                        <span>{sub.teacherFeedback}</span>
-                      ) : sub.score !== null && sub.score !== undefined ? (
-                        <span style={{ color: 'var(--success)', fontWeight: '600' }}>Score: {sub.score}%</span>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>No reviewer notes</span>
-                      )}
-                    </td>
-                    <td>
-                      <button className="btn btn-primary btn-sm" onClick={() => handleOpenModal(sub)}>
-                        <i className="fa-solid fa-up-right-from-square"></i> Review & Approve
-                      </button>
-                    </td>
-                  </tr>
-                ))
+      {/* Submissions List Container */}
+      {filteredSubmissions.length === 0 ? (
+        <div className="panel-card" style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--text-muted)' }}>
+          <div style={{
+            width: '80px',
+            height: '80px',
+            borderRadius: '24px',
+            background: 'var(--primary-light)',
+            color: 'var(--primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '36px',
+            margin: '0 auto 16px auto'
+          }}>
+            <i className="fa-solid fa-folder-open"></i>
+          </div>
+          <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '6px' }}>
+            No student submissions found
+          </h3>
+          <p style={{ fontSize: '13px', maxWidth: '320px', margin: '0 auto' }}>
+            Try adjusting your filters or check back later for new worksheet uploads.
+          </p>
+        </div>
+      ) : (
+        <div className="mobile-card-list">
+          {filteredSubmissions.map((sub) => (
+            <div key={sub.id} className="mobile-item-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '50%',
+                    background: 'var(--primary-light)',
+                    color: 'var(--primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '700',
+                    fontSize: '13px'
+                  }}>
+                    {sub.studentName ? sub.studentName.charAt(0).toUpperCase() : 'S'}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>{sub.studentName}</div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{sub.studentEmail}</div>
+                  </div>
+                </div>
+
+                {getStatusBadge(sub.status)}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-subtle)', padding: '10px 12px', borderRadius: 'var(--radius-md)' }}>
+                <span className="badge badge-unlocked">
+                  Grade {getStudentGradeNumber(sub)} • Class {sub.dayNumber || 1}
+                </span>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {new Date(sub.submittedAt).toLocaleDateString()}
+                </span>
+              </div>
+
+              {sub.teacherFeedback && (
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontStyle: 'italic', background: 'var(--bg-card)', padding: '8px', borderLeft: '3px solid var(--primary)', borderRadius: '4px' }}>
+                  "{sub.teacherFeedback}"
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
 
-      {/* Submission Review & Chapter Unlock Modal */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <i className="fa-solid fa-paperclip" style={{ color: 'var(--primary)' }}></i>
+                  {sub.fileName ? (sub.fileName.length > 20 ? sub.fileName.slice(0, 20) + '...' : sub.fileName) : 'Worksheet.pdf'}
+                </span>
+
+                <button className="btn btn-primary btn-sm" onClick={() => handleOpenModal(sub)}>
+                  <i className="fa-solid fa-up-right-from-square"></i> Review & Approve
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Submission Review Modal */}
       {selectedSubmission && (
         <div className="modal-backdrop" onClick={() => setSelectedSubmission(null)}>
           <div className="modal-container" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h3 style={{ fontSize: '18px', fontWeight: '700' }}>Submission Review & Chapter Unlock</h3>
+                <h3 style={{ fontSize: '17px', fontWeight: '700' }}>Review Submission</h3>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Student: {selectedSubmission.studentName} (Class {selectedSubmission.gradeNumber})
+                  Student: {selectedSubmission.studentName} (Grade {selectedSubmission.gradeNumber})
                 </span>
               </div>
               <button className="icon-btn" onClick={() => setSelectedSubmission(null)}>
@@ -254,60 +281,37 @@ export const SubmissionsPage = ({ searchFilter }) => {
             </div>
 
             <div className="modal-body">
-              {/* Submission Metadata */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px', background: 'var(--bg-subtle)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px', background: 'var(--bg-subtle)', padding: '14px', borderRadius: 'var(--radius-md)' }}>
                 <div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Course / Chapter</div>
-                  <div style={{ fontWeight: '600', fontSize: '13px', marginTop: '2px' }}>{selectedSubmission.chapterTitle}</div>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '700' }}>Chapter</div>
+                  <div style={{ fontWeight: '600', fontSize: '12px', marginTop: '2px' }}>{selectedSubmission.chapterTitle}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Topic Title</div>
-                  <div style={{ fontWeight: '600', fontSize: '13px', marginTop: '2px' }}>{selectedSubmission.topicTitle}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Submission File</div>
-                  <div style={{ fontWeight: '600', fontSize: '13px', marginTop: '2px', color: 'var(--primary)' }}>
-                    <i className="fa-solid fa-file-pdf"></i> {selectedSubmission.fileName}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Current Status</div>
-                  <div style={{ marginTop: '2px' }}>{getStatusBadge(selectedSubmission.status)}</div>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '700' }}>Topic</div>
+                  <div style={{ fontWeight: '600', fontSize: '12px', marginTop: '2px' }}>{selectedSubmission.topicTitle}</div>
                 </div>
               </div>
 
-              {/* File Viewer Box */}
-              <div style={{ marginBottom: '20px' }}>
-                <label className="form-label">Submitted Practical Worksheet File Preview</label>
-                <div style={{ background: '#000', border: '1px solid var(--border-color)', borderRadius: '12px', height: '220px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-                  <i className="fa-solid fa-file-pdf" style={{ fontSize: '48px', color: '#ef4444', marginBottom: '12px' }}></i>
-                  <span style={{ color: '#fff', fontWeight: '600', fontSize: '14px' }}>{selectedSubmission.fileName}</span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
-                    Uploaded on {new Date(selectedSubmission.submittedAt).toLocaleString()}
-                  </span>
+              {/* File Preview */}
+              <div style={{ marginBottom: '16px' }}>
+                <label className="form-label">Submitted Document</label>
+                <div style={{ background: '#0F172A', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '20px', textAlign: 'center', color: '#fff' }}>
+                  <i className="fa-solid fa-file-pdf" style={{ fontSize: '40px', color: '#ef4444', marginBottom: '8px' }}></i>
+                  <div style={{ fontWeight: '600', fontSize: '13px' }}>{selectedSubmission.fileName}</div>
                   <a
                     href={selectedSubmission.fileUrl || '/asset/5th class/chapter 1/CLASSES COVERED.pdf'}
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-outline btn-sm"
-                    style={{ marginTop: '14px' }}
+                    style={{ marginTop: '12px', color: '#fff', borderColor: 'rgba(255,255,255,0.3)' }}
                   >
-                    <i className="fa-solid fa-arrow-up-right-from-square"></i> Open PDF Document in Full Screen
+                    <i className="fa-solid fa-arrow-up-right-from-square"></i> Open Document
                   </a>
                 </div>
               </div>
 
-              {/* Review Controls Form */}
               <div className="form-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                  <label className="form-label" style={{ margin: 0 }}>Score / Grade (%)</label>
-                  {selectedSubmission && (
-                    <span style={{ fontSize: '11px', color: 'var(--primary)', background: 'var(--bg-subtle)', padding: '2px 8px', borderRadius: '4px', fontWeight: '600' }}>
-                      <i className="fa-solid fa-award" style={{ marginRight: '4px' }}></i>
-                      Quiz Score: {selectedSubmission.quizScore !== undefined && selectedSubmission.quizScore !== null ? selectedSubmission.quizScore : (selectedSubmission.score || 100)}%
-                    </span>
-                  )}
-                </div>
+                <label className="form-label">Grade Score (%)</label>
                 <input
                   type="number"
                   min="0"
@@ -319,7 +323,7 @@ export const SubmissionsPage = ({ searchFilter }) => {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Reviewer Comments / Feedback Note</label>
+                <label className="form-label">Reviewer Comments</label>
                 <textarea
                   className="form-control"
                   rows="3"
@@ -328,31 +332,17 @@ export const SubmissionsPage = ({ searchFilter }) => {
                   onChange={(e) => setReviewerFeedback(e.target.value)}
                 />
               </div>
-
-              <div style={{ padding: '12px', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '8px', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '12px', color: 'var(--success)' }}>
-                <i className="fa-solid fa-unlock"></i> <strong>Chapter Unlock Workflow Note:</strong> Approving this submission updates the student backend database and automatically unlocks the next chapter for {selectedSubmission.studentName} in their student portal.
-              </div>
             </div>
-
-
 
             <div className="modal-footer">
               <button className="btn btn-outline" onClick={() => setSelectedSubmission(null)}>
                 Cancel
               </button>
-              <button
-                className="btn btn-danger"
-                onClick={handleReject}
-                disabled={actionLoading}
-              >
-                <i className="fa-solid fa-xmark"></i> Reject Submission
+              <button className="btn btn-danger" onClick={handleReject} disabled={actionLoading}>
+                <i className="fa-solid fa-xmark"></i> Reject
               </button>
-              <button
-                className="btn btn-success"
-                onClick={handleApprove}
-                disabled={actionLoading}
-              >
-                <i className="fa-solid fa-check"></i> Approve & Unlock Next Chapter
+              <button className="btn btn-success" onClick={handleApprove} disabled={actionLoading}>
+                <i className="fa-solid fa-check"></i> Approve & Unlock Next
               </button>
             </div>
           </div>

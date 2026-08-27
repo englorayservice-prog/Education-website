@@ -22,4 +22,7 @@ public class AdminStudentDto {
     private Integer submissionsCount;
     private String section;
     private String status;
+    // School context — added for multi-school isolation
+    private Long schoolId;
+    private String schoolName;
 }

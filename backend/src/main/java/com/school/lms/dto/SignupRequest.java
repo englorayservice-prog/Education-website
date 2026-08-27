@@ -16,4 +16,6 @@ public class SignupRequest {
     private String fullName;
     private Role role; // Defaults to ROLE_STUDENT
     private Integer gradeNumber; // e.g. 3 for 3rd Class student
+    private Long schoolId;   // Optional: admin-assigned school; ignored for self-signup
+    private String section;  // Optional: section assignment
 }

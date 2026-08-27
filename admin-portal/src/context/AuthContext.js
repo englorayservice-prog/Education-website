@@ -27,8 +27,26 @@ export const AuthProvider = ({ children }) => {
 
   const isSuperAdmin = () => user?.role === 'super_admin' || user?.role === 'ROLE_SUPER_ADMIN';
 
+  // ── School context helpers (multi-school isolation) ────────────────────────
+  // These are read-only derived values — UI components should use these instead of
+  // building their own school resolution logic.
+  const isGlobalAdmin = () => user?.role === 'ROLE_ADMIN' || user?.role === 'super_admin';
+  const getSchoolId = () => user?.schoolId || null;
+  const getSchoolName = () => user?.schoolName || null;
+  const getSchoolCode = () => user?.schoolCode || null;
+
   return (
-    <AuthContext.Provider value={{ user, loginUser, logoutUser, isSuperAdmin }}>
+    <AuthContext.Provider value={{
+      user,
+      loginUser,
+      logoutUser,
+      isSuperAdmin,
+      // School context
+      isGlobalAdmin,
+      getSchoolId,
+      getSchoolName,
+      getSchoolCode
+    }}>
       {children}
     </AuthContext.Provider>
   );

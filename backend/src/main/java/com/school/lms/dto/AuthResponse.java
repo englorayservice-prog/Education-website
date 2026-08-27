@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder
+@Builder(toBuilder = true)
 public class AuthResponse {
     private String token;
     @Builder.Default
@@ -22,5 +22,9 @@ public class AuthResponse {
     // "Approved" or "Pending" — used by Google login to tell the frontend the account state
     @Builder.Default
     private String status = "Approved";
+    // School context — added for multi-school isolation
+    private Long schoolId;
+    private String schoolName;
+    private String schoolCode;
 }
 

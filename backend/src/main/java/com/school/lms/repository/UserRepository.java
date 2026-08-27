@@ -21,5 +21,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     // Used by Google OAuth login to look up users by their stable Google UID
     Optional<User> findByGoogleUid(String googleUid);
-}
 
+    // ── School-scoped queries (multi-school isolation) ─────────────────────────
+    List<User> findByRoleAndSchoolId(Role role, Long schoolId);
+
+    List<User> findBySchoolId(Long schoolId);
+
+    // Users belonging to a school with a specific status
+    List<User> findByRoleAndSchoolIdAndStatus(Role role, Long schoolId, String status);
+}

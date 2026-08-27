@@ -5,42 +5,23 @@
 /* Main Community Layout Grid */
 .community-layout-container {
   display: grid;
-  grid-template-columns: 300px 1fr 280px;
-  height: calc(100vh - 210px);
-  max-height: calc(100vh - 210px);
-  min-height: 480px;
+  grid-template-columns: 240px minmax(0, 1fr) 220px;
+  height: calc(100vh - 150px);
+  max-height: calc(100vh - 150px);
+  min-height: 440px;
   background: #ffffff;
   border-radius: 16px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
   border: 1px solid #e2e8f0;
   overflow: hidden;
-  margin-top: 12px;
+  margin-top: 8px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
 }
 
-@media (max-width: 1200px) {
-  .community-layout-container {
-    grid-template-columns: 280px 1fr;
-  }
-  .community-info-panel {
-    display: none;
-  }
-}
 
-@media (max-width: 768px) {
-  .community-layout-container {
-    grid-template-columns: 1fr;
-  }
-  .community-channels-panel {
-    display: flex;
-  }
-  .community-chat-panel.active-mobile {
-    display: flex;
-    position: absolute;
-    inset: 0;
-    z-index: 10;
-    background: #ffffff;
-  }
-}
 
 /* --------------------------------------------------------------------------
    LEFT PANEL: CHANNELS & GROUPS
@@ -51,6 +32,9 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
 }
 
 .channels-header {
@@ -240,6 +224,8 @@
   height: 100%;
   max-height: 100%;
   min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
   overflow: hidden;
   background: #f8fafc;
 
@@ -261,6 +247,34 @@
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+/* Mobile Back Arrow Button in Chat Header */
+.btn-chat-back-mobile {
+  display: none;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #2563eb;
+  font-size: 1.05rem;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.btn-chat-back-mobile:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .btn-chat-back-mobile {
+    display: inline-flex;
+  }
 }
 
 .chat-header-avatar {
@@ -675,6 +689,8 @@
   height: 100%;
   max-height: 100%;
   min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
   overflow-y: auto;
 }
 
@@ -861,3 +877,58 @@
 .btn-close-lightbox:hover {
   background: rgba(255, 255, 255, 0.4);
 }
+
+/* ==========================================================================
+   RESPONSIVE MEDIA QUERIES (OVERRIDE ALL BASELINE PANEL STYLES)
+   ========================================================================== */
+@media (max-width: 1360px) {
+  .community-layout-container {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .community-info-panel {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .community-layout-container {
+    grid-template-columns: 1fr !important;
+    height: calc(100vh - 120px) !important;
+    max-height: calc(100vh - 120px) !important;
+    position: relative !important;
+  }
+
+  .community-channels-panel {
+    display: flex !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  /* CRITICAL FIX: Hide chat panel completely unless active-mobile is added */
+  .community-chat-panel:not(.active-mobile) {
+    display: none !important;
+  }
+
+  .community-chat-panel.active-mobile {
+    display: flex !important;
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 50 !important;
+    background: #ffffff !important;
+    animation: mobileSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+@keyframes mobileSlideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+

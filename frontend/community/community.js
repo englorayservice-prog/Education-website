@@ -146,6 +146,66 @@
     return document.querySelector(selector);
   }
 
+  function loadPersistedChannels() {
+    try {
+      const saved = localStorage.getItem('lms_community_custom_channels');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(c => {
+            if (!CommunityState.channels.some(x => x.id === c.id)) {
+              CommunityState.channels.push(c);
+            }
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  function saveCustomChannel(ch) {
+    try {
+      const saved = localStorage.getItem('lms_community_custom_channels');
+      let list = saved ? JSON.parse(saved) : [];
+      if (!list.some(x => x.id === ch.id)) {
+        list.push(ch);
+        localStorage.setItem('lms_community_custom_channels', JSON.stringify(list));
+      }
+    } catch (e) {}
+  }
+
+  async function fetchBackendChannels() {
+    try {
+      const response = await fetch(`${API_BASE}/community/channels`);
+      if (response.ok) {
+        const dbChannels = await response.json();
+        if (Array.isArray(dbChannels)) {
+          let updated = false;
+          dbChannels.forEach(c => {
+            const existing = CommunityState.channels.find(x => x.id === c.channelId);
+            if (!existing) {
+              const newCh = {
+                id: c.channelId,
+                name: c.name,
+                type: c.type || 'chat',
+                desc: c.desc || 'Custom group created in Community',
+                icon: c.icon || 'fa-comments',
+                unread: 0,
+                time: 'Just now',
+                lastMsg: 'Channel active'
+              };
+              CommunityState.channels.push(newCh);
+              saveCustomChannel(newCh);
+              updated = true;
+            }
+          });
+          if (updated) {
+            renderChannels();
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
   // Initialize Community Logic
   window.initCommunitySection = function (role) {
     const containerId = role === 'mentor' ? 'mentorCommunityView' : 'studentCommunityView';
@@ -164,10 +224,12 @@
       CommunityState.currentUser.name = name;
     }
 
+    loadPersistedChannels();
     renderChannels();
     selectChannel(CommunityState.activeChannelId);
     setupEventListeners();
     fetchBackendMessages(CommunityState.activeChannelId);
+    fetchBackendChannels();
 
     // Setup Live Real-Time Auto Polling (2.5 seconds interval for live backend sync)
     if (CommunityState.pollTimer) {
@@ -176,6 +238,7 @@
     CommunityState.pollTimer = setInterval(() => {
       if (CommunityState.activeContainer && !CommunityState.activeContainer.classList.contains('hidden')) {
         fetchBackendMessages(CommunityState.activeChannelId, true);
+        fetchBackendChannels();
       }
     }, 2500);
   };
@@ -183,7 +246,14 @@
   // Listen for Live Cross-Tab Messages via BroadcastChannel
   if (liveChannel) {
     liveChannel.onmessage = function (event) {
-      if (event.data && event.data.channelId && event.data.message) {
+      if (event.data && event.data.type === 'CHANNEL_CREATED' && event.data.channel) {
+        const newCh = event.data.channel;
+        if (!CommunityState.channels.some(x => x.id === newCh.id)) {
+          CommunityState.channels.push(newCh);
+          saveCustomChannel(newCh);
+          renderChannels();
+        }
+      } else if (event.data && event.data.channelId && event.data.message) {
         handleIncomingLiveMessage(event.data.channelId, event.data.message);
       }
     };
@@ -191,7 +261,19 @@
 
   // Listen for Live Storage Sync across windows/tabs
   window.addEventListener('storage', function (e) {
-    if (e.key === 'lms_community_sync_data' && e.newValue) {
+    if (e.key === 'lms_community_channel_sync' && e.newValue) {
+      try {
+        const payload = JSON.parse(e.newValue);
+        if (payload.channel && !CommunityState.channels.some(x => x.id === payload.channel.id)) {
+          CommunityState.channels.push(payload.channel);
+          saveCustomChannel(payload.channel);
+          renderChannels();
+        }
+      } catch (err) {}
+    } else if (e.key === 'lms_community_custom_channels') {
+      loadPersistedChannels();
+      renderChannels();
+    } else if (e.key === 'lms_community_sync_data' && e.newValue) {
       try {
         const payload = JSON.parse(e.newValue);
         if (payload.channelId && payload.message) {
@@ -289,7 +371,7 @@
     filtered.forEach(ch => {
       const item = document.createElement('div');
       item.className = `channel-item ${ch.id === CommunityState.activeChannelId ? 'active' : ''}`;
-      item.onclick = () => selectChannel(ch.id);
+      item.onclick = () => selectChannel(ch.id, true);
 
       item.innerHTML = `
         <div class="channel-avatar ${ch.type || ''}">
@@ -311,7 +393,7 @@
   }
 
   // Switch Active Channel
-  function selectChannel(channelId) {
+  function selectChannel(channelId, userTriggered = false) {
     CommunityState.activeChannelId = channelId;
 
     const ch = CommunityState.channels.find(c => c.id === channelId);
@@ -331,6 +413,11 @@
       if (avatarEl) avatarEl.innerHTML = `<i class="fa-solid ${ch.icon || 'fa-comments'}"></i>`;
       if (infoTitle) infoTitle.textContent = ch.name;
       if (infoDesc) infoDesc.textContent = ch.desc;
+    }
+
+    if (userTriggered) {
+      const chatPanel = q('.community-chat-panel');
+      if (chatPanel) chatPanel.classList.add('active-mobile');
     }
 
     renderMessages(channelId);
@@ -597,6 +684,14 @@
 
   // Event Listeners Setup (Container Scoped)
   function setupEventListeners() {
+    const mobileBackBtn = q('.btn-chat-back-mobile');
+    if (mobileBackBtn) {
+      mobileBackBtn.onclick = () => {
+        const chatPanel = q('.community-chat-panel');
+        if (chatPanel) chatPanel.classList.remove('active-mobile');
+      };
+    }
+
     const searchInput = q('.channels-search-input');
     if (searchInput) {
       searchInput.oninput = (e) => renderChannels(e.target.value);
@@ -647,14 +742,14 @@
       };
     }
 
-    // New Channel Creation
+    // New Channel Creation (Mentor Only)
     const newChannelBtn = q('.btn-new-channel');
     if (newChannelBtn) {
       newChannelBtn.onclick = () => {
         const name = prompt('Enter new channel / group name:');
         if (name) {
           const id = 'ch_' + Date.now();
-          CommunityState.channels.push({
+          const newCh = {
             id: id,
             name: '💬 ' + name,
             type: 'chat',
@@ -663,8 +758,38 @@
             unread: 0,
             time: 'Just now',
             lastMsg: 'Channel created'
-          });
+          };
+          CommunityState.channels.push(newCh);
+          saveCustomChannel(newCh);
+          renderChannels();
           selectChannel(id);
+
+          // 1. Broadcast Live Event to all other open tabs/windows
+          if (liveChannel) {
+            try {
+              liveChannel.postMessage({ type: 'CHANNEL_CREATED', channel: newCh });
+            } catch (err) {}
+          }
+          try {
+            localStorage.setItem('lms_community_channel_sync', JSON.stringify({
+              channel: newCh,
+              ts: Date.now()
+            }));
+          } catch (err) {}
+
+          // 2. Send POST to Spring Boot Backend API
+          fetch(`${API_BASE}/community/channels`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              channelId: id,
+              name: newCh.name,
+              type: newCh.type,
+              desc: newCh.desc,
+              icon: newCh.icon,
+              createdBy: CommunityState.currentUser.name
+            })
+          }).catch(() => {});
         }
       };
     }

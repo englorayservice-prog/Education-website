@@ -44,5 +44,12 @@ public class User {
     @Column(name = "status")
     @Builder.Default
     private String status = "Approved";
+
+    // ── School isolation (added for multi-school support) ──────────────────────
+    // Nullable for backward compatibility; backfilled by DataInitializer on startup.
+    // ROLE_ADMIN users have school = null (global admin, sees all schools).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id")
+    private School school;
 }
 

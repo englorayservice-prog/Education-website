@@ -12,6 +12,36 @@
   firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 })();
 
+// ── Global Portal View Routing Functions ────────────────────────────────────
+window.showAuthPage = function(pageId, path = '/login') {
+  const idsToHide = [
+    'loginRoleSelectPage',
+    'studentSignInPage',
+    'mentorSignInPage',
+    'registerPage',
+    'mentorDashboardPage',
+    'studentPortalLayout',
+    'studentClassModal',
+    'mentorSidebarDrawer',
+    'mentorMobileDrawer',
+    'mentorDrawerOverlay',
+    'studentMobileDrawer',
+    'studentDrawerOverlay'
+  ];
+
+  idsToHide.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+
+  const target = document.getElementById(pageId);
+  if (target) target.classList.remove('hidden');
+
+  if (path && window.location.pathname !== path) {
+    window.history.pushState({}, '', path);
+  }
+};
+
 document.addEventListener('DOMContentLoaded', () => {
   // LMS Application State
   const state = {
@@ -233,6 +263,21 @@ document.addEventListener('DOMContentLoaded', () => {
     return 3; // default
   }
 
+  // Helper: get the current logged-in user's school information
+  function getCurrentUserSchool() {
+    try {
+      const user = JSON.parse(localStorage.getItem('lms_user') || '{}');
+      return {
+        schoolId: user.schoolId || null,
+        schoolName: user.schoolName || user.institution || null,
+        schoolCode: user.schoolCode || null
+      };
+    } catch (e) {
+      return { schoolId: null, schoolName: null, schoolCode: null };
+    }
+  }
+  window.getCurrentUserSchool = getCurrentUserSchool;
+
   async function loginWithBackend(email, password) {
     try {
       const res = await fetch(`${API_BASE}/auth/login`, {
@@ -325,7 +370,45 @@ document.addEventListener('DOMContentLoaded', () => {
       if (overlay) overlay.classList.add('hidden');
 
       if (data) {
-        // Store session
+        const userEmail = data.email || (result && result.user ? result.user.email : '');
+        const userName = data.fullName || (result && result.user ? result.user.displayName : '');
+
+        // Check if user is ALREADY registered in local database / session
+        let isExistingUser = false;
+        if (userEmail) {
+          if (selectedRole === 'mentor') {
+            const savedUser = localStorage.getItem('lms_user');
+            if (savedUser) {
+              try {
+                const parsed = JSON.parse(savedUser);
+                if (parsed && parsed.email && parsed.email.toLowerCase() === userEmail.toLowerCase() && parsed.role === 'ROLE_TEACHER') {
+                  isExistingUser = true;
+                }
+              } catch (e) {}
+            }
+            if (userEmail.toLowerCase() === 'mentor@engloray.com' || userEmail.toLowerCase().includes('mentor')) {
+              isExistingUser = true;
+            }
+          } else {
+            const queue = getApprovalQueue();
+            const found = queue.find(u => u.email.toLowerCase() === userEmail.toLowerCase());
+            if (found) isExistingUser = true;
+            if (userEmail.toLowerCase() === 'student@engloray.com' || userEmail.toLowerCase().includes('student')) {
+              isExistingUser = true;
+            }
+          }
+        }
+
+        // NEW GOOGLE USER -> Redirect directly to Create Account Page with pre-filled Google info!
+        if (!isExistingUser && userEmail) {
+          showToast(`ℹ️ New Google account detected! Please complete your registration details to continue.`, 'info');
+          if (typeof window.showRegisterPageWithRole === 'function') {
+            window.showRegisterPageWithRole(selectedRole, userEmail, userName);
+          }
+          return;
+        }
+
+        // Store session for existing user
         if (data.token) {
           localStorage.setItem('lms_token', data.token);
           localStorage.setItem('lms_user', JSON.stringify(data));
@@ -463,6 +546,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('studentPortalLayout')?.classList.add('hidden');
     document.getElementById('studentClassModal')?.classList.add('hidden');
 
+    // Always hide sidebars & backdrop overlays when navigating to Auth pages
+    document.getElementById('mentorSidebarDrawer')?.classList.add('hidden');
+    document.getElementById('mentorMobileDrawer')?.classList.add('hidden');
+    document.getElementById('mentorDrawerOverlay')?.classList.add('hidden');
+    document.getElementById('studentMobileDrawer')?.classList.add('hidden');
+    document.getElementById('studentDrawerOverlay')?.classList.add('hidden');
+
     const target = document.getElementById(pageId);
     if (target) target.classList.remove('hidden');
 
@@ -470,6 +560,29 @@ document.addEventListener('DOMContentLoaded', () => {
       window.history.pushState({}, '', path);
     }
   }
+
+  // Expose routing functions globally on window object
+  window.showAuthPage = showAuthPage;
+
+  window.navigateTo = function (path) {
+    if (path === '/register') {
+      if (typeof window.showRegisterPageWithRole === 'function') {
+        window.showRegisterPageWithRole('student');
+      } else {
+        showAuthPage('registerPage', '/register');
+      }
+    } else if (path === '/login/mentor' || path === '/mentor') {
+      showAuthPage('mentorSignInPage', '/login/mentor');
+    } else if (path === '/login/student' || path === '/student') {
+      showAuthPage('studentSignInPage', '/login/student');
+    } else if (path.startsWith('/mentor/')) {
+      showMentorPortal('mentorDashboardView', path);
+    } else if (path.startsWith('/student/')) {
+      showStudentPortal('studentDashboardView', path);
+    } else {
+      showAuthPage('loginRoleSelectPage', '/login');
+    }
+  };
 
   function showMentorPortal(subViewId = 'mentorDashboardView', path = '/mentor/dashboard') {
     document.getElementById('loginRoleSelectPage')?.classList.add('hidden');
@@ -482,14 +595,118 @@ document.addEventListener('DOMContentLoaded', () => {
     const mentorDashboard = document.getElementById('mentorDashboardPage');
     if (mentorDashboard) mentorDashboard.classList.remove('hidden');
 
+    // Sync logged-in Mentor user profile details dynamically
+    try {
+      const storedUser = JSON.parse(localStorage.getItem('lms_user') || '{}');
+      const mentorName = storedUser.fullName || storedUser.email || 'Sri';
+      const mentorFirstName = mentorName.split(' ')[0] || 'Sri';
+
+      const greetingEl = document.getElementById('mentorGreetingName');
+      if (greetingEl) greetingEl.textContent = mentorFirstName;
+
+      const desktopNameEl = document.getElementById('mentorUserName');
+      if (desktopNameEl) desktopNameEl.textContent = mentorName;
+
+      const drawerNameEl = document.getElementById('drawerMentorName');
+      if (drawerNameEl) drawerNameEl.textContent = mentorName;
+
+      const topAvatarInitials = document.querySelector('#mentorDashboardPage .mobile-header-profile .avatar-initials-small');
+      if (topAvatarInitials) topAvatarInitials.textContent = mentorFirstName.charAt(0).toUpperCase();
+
+      const schoolInfo = getCurrentUserSchool();
+      const schoolNameEl = document.getElementById('mentorUserSchoolName');
+      const schoolBadgeEl = document.getElementById('mentorUserSchoolBadge');
+      const unassignedBanner = document.getElementById('mentorUnassignedSchoolBanner');
+
+      if (schoolNameEl) {
+        if (schoolInfo.schoolName) {
+          schoolNameEl.textContent = schoolInfo.schoolName;
+          if (schoolBadgeEl) schoolBadgeEl.style.display = 'block';
+          if (unassignedBanner) unassignedBanner.classList.add('hidden');
+        } else if (storedUser.role === 'ROLE_ADMIN') {
+          schoolNameEl.textContent = 'All Schools (Global Admin)';
+          if (schoolBadgeEl) schoolBadgeEl.style.display = 'block';
+          if (unassignedBanner) unassignedBanner.classList.add('hidden');
+        } else {
+          if (schoolBadgeEl) schoolBadgeEl.style.display = 'none';
+          if (unassignedBanner) unassignedBanner.classList.remove('hidden');
+        }
+      }
+    } catch (_) {}
+
+    // On mobile viewports, ensure the sidebar starts hidden (off-screen)
+    if (window.innerWidth <= 1024) {
+      const sidebarEl = document.getElementById('mentorSidebarDrawer');
+      if (sidebarEl && !sidebarEl.classList.contains('hidden')) {
+        sidebarEl.classList.add('hidden');
+      }
+      document.getElementById('mentorDrawerOverlay')?.classList.add('hidden');
+    }
+
     // Hide all mentor subviews
     document.querySelectorAll('#mentorDashboardPage .mentor-subview').forEach(v => v.classList.add('hidden'));
 
     const targetView = document.getElementById(subViewId);
     if (targetView) targetView.classList.remove('hidden');
 
+    const isSettings = path.includes('settings');
+    const isHelp = path.includes('help');
+
+    const mentorTabMap = {
+      'mentorDashboardView': { tab: 'dashboard', label: 'Dashboard' },
+      'mentorCurriculumView': { tab: 'curriculum', label: 'Curriculum Builder' },
+      'mentorInstitutionsView': { tab: 'institutions', label: 'College / School' },
+      'mentorApprovalsView': { tab: 'approvals', label: 'User Approvals' },
+      'mentorStudentsView': { tab: 'students', label: 'Students & Parents' },
+      'mentorClassesView': { tab: 'classes', label: 'Classes' },
+      'mentorAssignmentsView': { tab: 'assignments', label: 'Assignments' },
+      'mentorActivitiesView': { tab: 'activities', label: 'Activities' },
+      'mentorResourcesView': { tab: 'resources', label: 'Resources' },
+      'mentorAttendanceView': { tab: 'attendance', label: 'Attendance' },
+      'mentorCertificatesView': { tab: 'certificates', label: 'Certificates & Badges' },
+      'mentorCommunityView': { tab: 'community', label: 'Community' },
+      'mentorAnalyticsView': { tab: 'analytics', label: 'Reports & Analytics' },
+      'mentorGenericView': {
+        tab: isSettings ? 'settings' : (isHelp ? 'help' : 'generic'),
+        label: isSettings ? 'Settings' : (isHelp ? 'Help & Support' : 'Management Module')
+      }
+    };
+
+    const mentorTabInfo = mentorTabMap[subViewId] || { tab: 'dashboard', label: 'Dashboard' };
+    const mentorBreadcrumbActive = document.querySelector('#mentorDashboardPage .portal-breadcrumb .active');
+    if (mentorBreadcrumbActive) mentorBreadcrumbActive.textContent = mentorTabInfo.label;
+
+    document.querySelectorAll('#mentorDashboardPage .sidebar-nav .nav-link').forEach(l => {
+      if (l.dataset.mentorTab === mentorTabInfo.tab) {
+        l.classList.add('active');
+      } else {
+        l.classList.remove('active');
+      }
+    });
+
+    document.querySelectorAll('.mentor-mobile-bottom-nav .bottom-nav-item').forEach(b => {
+      if (b.dataset.mentorTab === mentorTabInfo.tab) {
+        b.classList.add('active');
+      } else {
+        b.classList.remove('active');
+      }
+    });
+
+    if (subViewId === 'mentorGenericView') {
+      const titleEl = document.getElementById('mentorGenericTitle');
+      const subTitleEl = document.getElementById('mentorGenericSubtitle');
+      if (titleEl) titleEl.textContent = isSettings ? 'Settings & Preferences' : 'Help & Support Center';
+      if (subTitleEl) subTitleEl.textContent = isSettings
+        ? 'Configure your mentor profile, notification defaults, and institutional preferences.'
+        : 'Access system documentation, user FAQs, or contact technical support.';
+    }
+
     if (subViewId === 'mentorCommunityView' && typeof window.initCommunitySection === 'function') {
       window.initCommunitySection('mentor');
+    }
+
+    if (subViewId === 'mentorInstitutionsView' && typeof window.renderMentorInstitutionsView === 'function') {
+      window.renderMentorInstitutionsView();
     }
 
     if (subViewId === 'mentorStudentsView' && typeof window.renderMentorStudentsView === 'function') {
@@ -505,8 +722,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    if (subViewId === 'mentorApprovalsView' && typeof renderMentorApprovalsQueue === 'function') {
-      renderMentorApprovalsQueue();
+    if ((subViewId === 'mentorApprovalsView' || subViewId === 'mentorDashboardView') && typeof window.renderMentorApprovalsQueue === 'function') {
+      window.renderMentorApprovalsQueue();
     }
 
     if (subViewId === 'mentorAssignmentsView' && typeof window.renderMentorAssignmentsView === 'function') {
@@ -537,6 +754,8 @@ document.addEventListener('DOMContentLoaded', () => {
       window.history.pushState({}, '', path);
     }
   }
+
+  window.showMentorPortal = showMentorPortal;
 
   function showStudentPortal(subViewId, path = '/student/dashboard') {
     document.getElementById('loginRoleSelectPage')?.classList.add('hidden');
@@ -575,8 +794,11 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const currentTabInfo = tabMap[subViewId] || { tab: 'dashboard', label: 'Dashboard' };
-    const activeLink = document.querySelector(`#studentPortalLayout .sidebar-nav [data-student-tab="${currentTabInfo.tab}"]`);
-    if (activeLink) activeLink.classList.add('active');
+    const activeLinks = document.querySelectorAll(`#studentPortalLayout [data-student-tab="${currentTabInfo.tab}"]`);
+    document.querySelectorAll('#studentPortalLayout .sidebar-nav .nav-link').forEach(l => l.classList.remove('active'));
+    document.querySelectorAll('.student-bottom-nav .bottom-nav-item').forEach(b => b.classList.remove('active'));
+    
+    activeLinks.forEach(el => el.classList.add('active'));
     if (breadcrumbActive) breadcrumbActive.textContent = currentTabInfo.label;
 
     if (subViewId === 'studentCommunityView' && typeof window.initCommunitySection === 'function') {
@@ -612,6 +834,77 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  window.showStudentPortal = showStudentPortal;
+
+  // ── Mobile App Navigation Drawer & Interactive Cards Setup ──────────────────
+  document.addEventListener('click', (e) => {
+    // Mobile Drawer Toggle
+    if (e.target.closest('#btnStudentMobileNavToggle')) {
+      const drawer = document.getElementById('studentMobileDrawer');
+      const overlay = document.getElementById('studentDrawerOverlay');
+      if (drawer) drawer.classList.remove('hidden');
+      if (overlay) overlay.classList.remove('hidden');
+    }
+    // Mobile Drawer Close
+    if (e.target.closest('#btnStudentDrawerClose') || e.target.closest('#studentDrawerOverlay')) {
+      const drawer = document.getElementById('studentMobileDrawer');
+      const overlay = document.getElementById('studentDrawerOverlay');
+      if (drawer) drawer.classList.add('hidden');
+      if (overlay) overlay.classList.add('hidden');
+    }
+    // Drawer Nav Links
+    const drawerLink = e.target.closest('#studentMobileDrawer [data-student-tab]');
+    if (drawerLink) {
+      e.preventDefault();
+      const tab = drawerLink.dataset.studentTab;
+      const tabToView = {
+        'dashboard': 'studentDashboardView',
+        'subjects': 'studentSubjectsView',
+        'assignments': 'studentAssignmentsView',
+        'activities': 'studentActivitiesView',
+        'resources': 'studentResourcesView',
+        'attendance': 'studentAttendanceView',
+        'progress': 'studentProgressView',
+        'community': 'studentCommunityView',
+        'profile': 'studentProfileView'
+      };
+      const viewId = tabToView[tab] || 'studentDashboardView';
+      const path = tab === 'dashboard' ? '/student/dashboard' : `/student/${tab}`;
+      showStudentPortal(viewId, path);
+      document.getElementById('studentMobileDrawer')?.classList.add('hidden');
+      document.getElementById('studentDrawerOverlay')?.classList.add('hidden');
+    }
+    // Bottom Nav Items
+    const bottomBtn = e.target.closest('.student-bottom-nav .bottom-nav-item');
+    if (bottomBtn) {
+      e.preventDefault();
+      const tab = bottomBtn.dataset.studentTab;
+      const tabToView = {
+        'dashboard': 'studentDashboardView',
+        'subjects': 'studentSubjectsView',
+        'assignments': 'studentAssignmentsView',
+        'activities': 'studentActivitiesView',
+        'profile': 'studentProfileView'
+      };
+      const viewId = tabToView[tab] || 'studentDashboardView';
+      const path = tab === 'dashboard' ? '/student/dashboard' : `/student/${tab}`;
+      showStudentPortal(viewId, path);
+    }
+    // Hero Progress CTA & Stat Cards
+    if (e.target.closest('#btnViewProgressHeroNav') || e.target.closest('#cardNavAwards')) {
+      showStudentPortal('studentProgressView', '/student/progress');
+    }
+    if (e.target.closest('#cardNavSubjects')) {
+      showStudentPortal('studentSubjectsView', '/student/subjects');
+    }
+    if (e.target.closest('#cardNavAssignments')) {
+      showStudentPortal('studentAssignmentsView', '/student/assignments');
+    }
+    if (e.target.closest('#cardNavAttendance')) {
+      showStudentPortal('studentAttendanceView', '/student/attendance');
+    }
+  });
+
   function handleCurrentRoute() {
     ensureClass1UnlockedForAllGrades();
     let path = window.location.pathname;
@@ -636,6 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const viewMap = {
         'dashboard': 'mentorDashboardView',
         'curriculum': 'mentorCurriculumView',
+        'institutions': 'mentorInstitutionsView',
         'approvals': 'mentorApprovalsView',
         'students': 'mentorStudentsView',
         'community': 'mentorCommunityView'
@@ -1042,13 +1336,50 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 7. Setup View Switch Events & Grade Switching
   function setupViewSwitching() {
-    // 1. Role Selection Clicks
-    document.getElementById('cardStudentRole')?.addEventListener('click', () => {
+    // 1. Role Selection Clicks & Keyboard Accessibility
+    const studentCardEl = document.getElementById('cardStudentRole');
+    const mentorCardEl = document.getElementById('cardMentorRole');
+
+    studentCardEl?.addEventListener('click', (e) => {
+      e.preventDefault();
       showAuthPage('studentSignInPage', '/login/student');
     });
+    studentCardEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        showAuthPage('studentSignInPage', '/login/student');
+      }
+    });
 
-    document.getElementById('cardMentorRole')?.addEventListener('click', () => {
+    mentorCardEl?.addEventListener('click', (e) => {
+      e.preventDefault();
       showAuthPage('mentorSignInPage', '/login/mentor');
+    });
+    mentorCardEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        showAuthPage('mentorSignInPage', '/login/mentor');
+      }
+    });
+
+    // Global Delegated Event Listener for Role Selection Cards
+    document.addEventListener('click', (e) => {
+      const rolePage = document.getElementById('loginRoleSelectPage');
+      if (!rolePage || rolePage.classList.contains('hidden')) return;
+
+      const studentTarget = e.target.closest('#cardStudentRole') || e.target.closest('.role-student-card') || e.target.closest('.student-cta-btn');
+      if (studentTarget) {
+        e.preventDefault();
+        showAuthPage('studentSignInPage', '/login/student');
+        return;
+      }
+
+      const mentorTarget = e.target.closest('#cardMentorRole') || e.target.closest('.role-mentor-card') || e.target.closest('.mentor-cta-btn');
+      if (mentorTarget) {
+        e.preventDefault();
+        showAuthPage('mentorSignInPage', '/login/mentor');
+        return;
+      }
     });
 
     document.getElementById('btnBackFromStudentSignIn')?.addEventListener('click', () => {
@@ -1062,12 +1393,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 2. Auth Links (Sign-In <-> Register)
     document.getElementById('btnLinkGoToRegister')?.addEventListener('click', (e) => {
       e.preventDefault();
-      showAuthPage('registerPage', '/register');
-    });
-
-    document.getElementById('btnLinkGoToSignIn')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      showAuthPage('studentSignInPage', '/login/student');
+      // Default to student role when coming from student sign-in page
+      window.showRegisterPageWithRole('student');
     });
 
     document.getElementById('btnLinkGoToSignInParent')?.addEventListener('click', (e) => {
@@ -1075,40 +1402,143 @@ document.addEventListener('DOMContentLoaded', () => {
       showAuthPage('studentSignInPage', '/login/student');
     });
 
-    // 3. Registration Role Toggle Tabs (I am a student / I am a parent)
-    const tabStudent = document.getElementById('tabStudentRole');
-    const tabParent = document.getElementById('tabParentRole');
+    // 3. Registration: Role-based form display (no tabs — role is set by which login page the user came from)
     const formStudent = document.getElementById('studentRegisterForm');
     const formParent = document.getElementById('parentRegisterForm');
+    const formMentor = document.getElementById('mentorRegisterForm');
 
-    tabStudent?.addEventListener('click', () => {
-      tabStudent.classList.add('active');
-      tabParent?.classList.remove('active');
-      formStudent?.classList.remove('hidden');
-      formParent?.classList.add('hidden');
-    });
+    window.showRegisterPageWithRole = function (role = 'student', prefillEmail = '', prefillName = '') {
+      showAuthPage('registerPage', '/register');
 
-    tabParent?.addEventListener('click', () => {
-      tabParent.classList.add('active');
-      tabStudent?.classList.remove('active');
-      formParent?.classList.remove('hidden');
+      // Hide both forms
       formStudent?.classList.add('hidden');
-    });
+      formMentor?.classList.add('hidden');
+
+      // Update the role badge elements
+      const badge = document.getElementById('registerRoleBadge');
+      const icon  = document.getElementById('registerRoleIcon');
+      const label = document.getElementById('registerRoleLabel');
+      const sub   = document.getElementById('registerRoleSub');
+      const signInLink = document.getElementById('btnLinkGoToSignIn');
+
+      if (role === 'mentor') {
+        // Purple — Mentor
+        if (badge) { badge.style.background = '#f5f3ff'; badge.style.borderColor = '#ddd6fe'; }
+        if (icon)  icon.innerHTML = '<i class="fa-solid fa-chalkboard-user" style="color:#7c3aed;"></i>';
+        if (label) { label.textContent = 'Mentor Registration'; label.style.color = '#7c3aed'; }
+        if (sub)   sub.textContent = 'Fill in your details to create a mentor account';
+        if (signInLink) {
+          signInLink.style.color = '#7c3aed';
+          signInLink.onclick = (e) => { e.preventDefault(); showAuthPage('mentorSignInPage', '/login/mentor'); };
+        }
+        formMentor?.classList.remove('hidden');
+        if (prefillEmail) { const el = document.getElementById('regMentorEmail'); if (el) el.value = prefillEmail; }
+        if (prefillName)  { const el = document.getElementById('regMentorName');  if (el) el.value = prefillName; }
+      } else {
+        // Blue — Student (default)
+        if (badge) { badge.style.background = '#f0f7ff'; badge.style.borderColor = '#bfdbfe'; }
+        if (icon)  icon.innerHTML = '<i class="fa-solid fa-user-graduate" style="color:#2563eb;"></i>';
+        if (label) { label.textContent = 'Student Registration'; label.style.color = '#2563eb'; }
+        if (sub)   sub.textContent = 'Fill in your details to create a student account';
+        if (signInLink) {
+          signInLink.style.color = '#2563eb';
+          signInLink.onclick = (e) => { e.preventDefault(); showAuthPage('studentSignInPage', '/login/student'); };
+        }
+        formStudent?.classList.remove('hidden');
+        if (prefillEmail) { const el = document.getElementById('regStudentEmail'); if (el) el.value = prefillEmail; }
+        if (prefillName)  { const el = document.getElementById('regStudentName');  if (el) el.value = prefillName; }
+      }
+    };
+
+    // ── Conditional field toggles for School / College ──────────────────────
+    window.handleStudentInstTypeChange = function (val) {
+      const gradeRow = document.getElementById('studentGradeRow');
+      const deptRow = document.getElementById('studentDeptRow');
+      const gradeSelect = document.getElementById('regStudentGrade');
+      const deptInput = document.getElementById('regStudentDepartment');
+      if (val === 'school') {
+        if (gradeRow) gradeRow.style.display = 'block';
+        if (deptRow) deptRow.style.display = 'none';
+        if (gradeSelect) gradeSelect.required = true;
+        if (deptInput) deptInput.required = false;
+      } else if (val === 'college') {
+        if (gradeRow) gradeRow.style.display = 'none';
+        if (deptRow) deptRow.style.display = 'block';
+        if (gradeSelect) gradeSelect.required = false;
+        if (deptInput) deptInput.required = true;
+      } else {
+        if (gradeRow) gradeRow.style.display = 'none';
+        if (deptRow) deptRow.style.display = 'none';
+        if (gradeSelect) gradeSelect.required = false;
+        if (deptInput) deptInput.required = false;
+      }
+    };
+
+    window.handleMentorInstTypeChange = function (val) {
+      const schoolRow = document.getElementById('mentorSchoolNameRow');
+      const collegeRow = document.getElementById('mentorCollegeNameRow');
+      const schoolInput = document.getElementById('regMentorSchoolName');
+      const collegeInput = document.getElementById('regMentorCollegeName');
+      if (val === 'school') {
+        if (schoolRow) schoolRow.style.display = 'block';
+        if (collegeRow) collegeRow.style.display = 'none';
+        if (schoolInput) schoolInput.required = true;
+        if (collegeInput) collegeInput.required = false;
+      } else if (val === 'college') {
+        if (schoolRow) schoolRow.style.display = 'none';
+        if (collegeRow) collegeRow.style.display = 'block';
+        if (schoolInput) schoolInput.required = false;
+        if (collegeInput) collegeInput.required = true;
+      } else {
+        if (schoolRow) schoolRow.style.display = 'none';
+        if (collegeRow) collegeRow.style.display = 'none';
+        if (schoolInput) schoolInput.required = false;
+        if (collegeInput) collegeInput.required = false;
+      }
+    };
 
     // Student Registration Submission
     document.getElementById('studentRegisterForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = document.getElementById('studentFullName')?.value.trim() || 'New Student';
-      const email = document.getElementById('studentRegEmail')?.value.trim() || `student_${Date.now()}@school.com`;
-      const grade = document.getElementById('studentGradeSelect')?.value || 'Grade 4';
+      const name = document.getElementById('regStudentName')?.value.trim() || 'New Student';
+      const email = document.getElementById('regStudentEmail')?.value.trim() || `student_${Date.now()}@school.com`;
+      const whatsapp = document.getElementById('regStudentWhatsapp')?.value.trim() || '';
+      const instType = document.getElementById('regStudentInstType')?.value || '';
+
+      // Validate School/College selection
+      if (!instType) {
+        showToast('Please select whether you are from a School or College.', 'error');
+        return;
+      }
+
+      let gradeOrDept = '';
+      if (instType === 'school') {
+        const gradeVal = document.getElementById('regStudentGrade')?.value || '3';
+        gradeOrDept = `Class ${gradeVal}${gradeVal === '1' ? 'st' : (gradeVal === '2' ? 'nd' : (gradeVal === '3' ? 'rd' : 'th'))}`;
+      } else if (instType === 'college') {
+        gradeOrDept = document.getElementById('regStudentDepartment')?.value.trim() || '';
+        if (!gradeOrDept) {
+          showToast('Please enter your department.', 'error');
+          return;
+        }
+      }
+
+      const pwd = document.getElementById('regStudentPassword')?.value;
+      const confirmPwd = document.getElementById('regStudentConfirmPassword')?.value;
+      if (pwd && confirmPwd && pwd !== confirmPwd) {
+        showToast('Passwords do not match. Please re-enter your password.', 'error');
+        return;
+      }
 
       const queue = getApprovalQueue();
       const newAcc = {
         id: 'user_' + Date.now(),
         name: name,
         email: email,
+        whatsapp: whatsapp,
+        institutionType: instType,
         role: 'Student',
-        grade: grade,
+        grade: gradeOrDept,
         registeredAt: 'Just now',
         status: 'PENDING'
       };
@@ -1124,8 +1554,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // Parent Registration Submission
     document.getElementById('parentRegisterForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = document.getElementById('parentFullName')?.value.trim() || 'New Parent';
-      const email = document.getElementById('parentRegEmail')?.value.trim() || `parent_${Date.now()}@school.com`;
+      const name = document.getElementById('regParentName')?.value.trim() || 'New Parent';
+      const email = document.getElementById('regParentEmail')?.value.trim() || `parent_${Date.now()}@school.com`;
+
+      const pwd = document.getElementById('regParentPassword')?.value;
+      const confirmPwd = document.getElementById('regParentConfirmPassword')?.value;
+      if (pwd && confirmPwd && pwd !== confirmPwd) {
+        showToast('Passwords do not match. Please re-enter your password.', 'error');
+        return;
+      }
 
       const queue = getApprovalQueue();
       const newAcc = {
@@ -1144,6 +1581,65 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem('lms_current_user_email', email);
       showToast('Registration submitted! Awaiting mentor approval.', 'info');
       checkStudentApprovalStatus(email);
+    });
+
+    // Mentor Registration Submission
+    document.getElementById('mentorRegisterForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('regMentorName')?.value.trim() || 'New Mentor';
+      const whatsapp = document.getElementById('regMentorWhatsapp')?.value.trim() || '';
+      const email = document.getElementById('regMentorEmail')?.value.trim() || `mentor_${Date.now()}@school.com`;
+      const instType = document.getElementById('regMentorInstType')?.value || '';
+
+      // Validate School/College selection
+      if (!instType) {
+        showToast('Please select whether you are from a School or College.', 'error');
+        return;
+      }
+
+      let instName = '';
+      if (instType === 'school') {
+        instName = document.getElementById('regMentorSchoolName')?.value.trim() || '';
+        if (!instName) {
+          showToast('Please enter the name of your school.', 'error');
+          return;
+        }
+      } else if (instType === 'college') {
+        instName = document.getElementById('regMentorCollegeName')?.value.trim() || '';
+        if (!instName) {
+          showToast('Please enter the name of your college.', 'error');
+          return;
+        }
+      }
+
+      const pwd = document.getElementById('regMentorPassword')?.value;
+      const confirmPwd = document.getElementById('regMentorConfirmPassword')?.value;
+
+      if (pwd && confirmPwd && pwd !== confirmPwd) {
+        showToast('Passwords do not match. Please re-enter your password.', 'error');
+        return;
+      }
+
+      const mentorUser = {
+        id: Date.now(),
+        fullName: name,
+        email: email,
+        whatsapp: whatsapp,
+        institutionType: instType,
+        institution: instName,
+        role: 'ROLE_TEACHER',
+        token: 'mock_mentor_token_' + Date.now()
+      };
+
+      localStorage.setItem('lms_token', mentorUser.token);
+      localStorage.setItem('lms_user', JSON.stringify(mentorUser));
+      localStorage.setItem('lms_current_user_email', email);
+
+      const nameEl = document.querySelector('#mentorDashboardPage .user-display-name');
+      if (nameEl) nameEl.textContent = name.split(' ')[0] || 'Mentor';
+
+      showMentorPortal('mentorDashboardView', '/mentor/dashboard');
+      showToast(`🎉 Mentor account created! Welcome to your mentor workspace, ${name.split(' ')[0]}!`, 'success');
     });
 
     // 4. Student & Parent Sign-In Submission (Auto-Connect Backend API)
@@ -1212,9 +1708,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const email = document.getElementById('mentorEmailInput')?.value.trim();
       const password = document.getElementById('mentorPasswordInput')?.value.trim();
 
-      await loginWithBackend(email, password);
+      const authData = await loginWithBackend(email, password);
+      const mentorName = (authData && authData.fullName) ? authData.fullName : 'Mentor';
       showMentorPortal('mentorDashboardView', '/mentor/dashboard');
-      showToast('Welcome back, Sri (Mentor)!', 'success');
+      showToast(`Welcome back, ${mentorName}!`, 'success');
     });
 
     // ── Google Sign-In: Mentor login page ────────────────────────────────────
@@ -1234,6 +1731,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const viewMap = {
           'dashboard': 'mentorDashboardView',
           'curriculum': 'mentorCurriculumView',
+          'institutions': 'mentorInstitutionsView',
           'approvals': 'mentorApprovalsView',
           'students': 'mentorStudentsView',
           'classes': 'mentorClassesView',
@@ -1247,6 +1745,27 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         const targetView = viewMap[tab] || 'mentorGenericView';
+        showMentorPortal(targetView, `/mentor/${tab}`);
+
+        // Close mobile drawer if open
+        mentorSidebarDrawer?.classList.add('hidden');
+        mentorDrawerOverlay?.classList.add('hidden');
+      });
+    });
+
+    // Mentor Mobile Bottom Navigation Bar Items
+    const mentorBottomNavItems = document.querySelectorAll('.mentor-mobile-bottom-nav .bottom-nav-item');
+    mentorBottomNavItems.forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.preventDefault();
+        const tab = item.getAttribute('data-mentor-tab');
+        const viewMap = {
+          'dashboard': 'mentorDashboardView',
+          'students': 'mentorStudentsView',
+          'classes': 'mentorCurriculumView',
+          'settings': 'mentorGenericView'
+        };
+        const targetView = viewMap[tab] || 'mentorDashboardView';
         showMentorPortal(targetView, `/mentor/${tab}`);
       });
     });
@@ -1545,25 +2064,80 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // 7. Logout Buttons — also sign out from Firebase so the account chooser appears next time
-    document.getElementById('btnMentorLogout')?.addEventListener('click', async () => {
+    const handleMentorSignOut = async () => {
+      // 1. Immediately hide mentor sidebar drawer and backdrop overlay
+      const sidebarDrawer = document.getElementById('mentorSidebarDrawer');
+      const mobileDrawer = document.getElementById('mentorMobileDrawer');
+      const overlay = document.getElementById('mentorDrawerOverlay');
+
+      if (sidebarDrawer) sidebarDrawer.classList.add('hidden');
+      if (mobileDrawer) mobileDrawer.classList.add('hidden');
+      if (overlay) overlay.classList.add('hidden');
+
+      // 2. Clear tokens and credentials
       localStorage.removeItem('lms_token');
       localStorage.removeItem('lms_user');
       if (window.firebaseAuth) {
         try { await window.firebaseAuth.signOut(); } catch (_) {}
       }
+
+      // 3. Hide mentor portal layout & navigate to login page
+      document.getElementById('mentorDashboardPage')?.classList.add('hidden');
       showAuthPage('loginRoleSelectPage', '/login');
       showToast('Signed out of Mentor portal', 'info');
-    });
+    };
 
-    document.getElementById('btnStudentLogout')?.addEventListener('click', async () => {
+    document.getElementById('btnMentorLogout')?.addEventListener('click', handleMentorSignOut);
+    document.getElementById('btnMentorDrawerLogout')?.addEventListener('click', handleMentorSignOut);
+    document.getElementById('btnMentorSidebarLogout')?.addEventListener('click', handleMentorSignOut);
+
+    const handleStudentSignOut = async () => {
+      const studentDrawer = document.getElementById('studentMobileDrawer');
+      const studentOverlay = document.getElementById('studentDrawerOverlay');
+      if (studentDrawer) studentDrawer.classList.add('hidden');
+      if (studentOverlay) studentOverlay.classList.add('hidden');
+
       localStorage.removeItem('lms_token');
       localStorage.removeItem('lms_user');
       if (window.firebaseAuth) {
         try { await window.firebaseAuth.signOut(); } catch (_) {}
       }
+      document.getElementById('studentPortalLayout')?.classList.add('hidden');
       showAuthPage('loginRoleSelectPage', '/login');
       showToast('Signed out of Student portal', 'info');
+    };
+
+    document.getElementById('btnStudentLogout')?.addEventListener('click', handleStudentSignOut);
+    document.getElementById('btnStudentDrawerLogout')?.addEventListener('click', handleStudentSignOut);
+
+    // Mentor Mobile Drawer Toggle Handlers (unified mentorSidebarDrawer)
+    const btnMentorHamburger = document.getElementById('btnMentorHamburger');
+    const btnMentorHeaderMenu = document.getElementById('btnMentorHeaderMenu');
+    const mentorSidebarDrawer = document.getElementById('mentorSidebarDrawer');
+    const mentorDrawerOverlay = document.getElementById('mentorDrawerOverlay');
+    const btnMentorDrawerClose = document.getElementById('btnMentorDrawerClose');
+
+    function openMentorDrawer() {
+      mentorSidebarDrawer?.classList.remove('hidden');
+      mentorDrawerOverlay?.classList.remove('hidden');
+    }
+
+    function closeMentorDrawer() {
+      mentorSidebarDrawer?.classList.add('hidden');
+      mentorDrawerOverlay?.classList.add('hidden');
+    }
+
+    btnMentorHamburger?.addEventListener('click', () => {
+      if (mentorSidebarDrawer?.classList.contains('hidden')) {
+        openMentorDrawer();
+      } else {
+        closeMentorDrawer();
+      }
     });
+
+    btnMentorHeaderMenu?.addEventListener('click', openMentorDrawer);
+    btnMentorDrawerClose?.addEventListener('click', closeMentorDrawer);
+    mentorDrawerOverlay?.addEventListener('click', closeMentorDrawer);
 
     // Role Mismatch Modal close button
     document.getElementById('btnCloseMismatchModal')?.addEventListener('click', () => {
@@ -3368,55 +3942,730 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // Live Broadcast Channel & Local Storage Sync for User Approvals
-  const approvalsLiveChannel = window.BroadcastChannel ? new BroadcastChannel('engloray_approvals_live') : null;
-
-  // Load Approval Queue State
+  // ── USER APPROVALS QUEUE SYSTEM ──────────
   function getApprovalQueue() {
-    try {
-      const saved = localStorage.getItem('lms_approval_queue_state');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
-    
-    // Default initial queue if empty
-    return [
-      {
-        id: 'user_101',
-        name: 'Aarav Patel',
-        email: 'aarav.student@school.com',
-        role: 'Student',
-        grade: 'Grade 4',
-        registeredAt: '10 mins ago',
-        status: 'PENDING'
-      },
-      {
-        id: 'user_102',
-        name: 'Sunita Patel',
-        email: 'sunita.parent@school.com',
-        role: 'Parent',
-        grade: 'Grade 3',
-        registeredAt: '25 mins ago',
-        status: 'PENDING'
-      }
-    ];
+    const saved = localStorage.getItem('engloray_approvals_queue');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (e) {}
+    }
+    // Default queue: any registered or signing-in student is approved by default unless pending/rejected
+    return [];
   }
 
   function saveApprovalQueue(queue) {
-    localStorage.setItem('lms_approval_queue_state', JSON.stringify(queue));
-    if (approvalsLiveChannel) {
-      try {
-        approvalsLiveChannel.postMessage({ type: 'APPROVAL_QUEUE_UPDATE', ts: Date.now() });
-      } catch (e) {}
+    if (Array.isArray(queue)) {
+      localStorage.setItem('engloray_approvals_queue', JSON.stringify(queue));
+      window.dispatchEvent(new Event('storage'));
     }
   }
 
-  // Render Mentor Approvals Queue View (Image 1 UI)
-  window.renderMentorApprovalsQueue = function () {
+  // Live Broadcast Channel & Local Storage Sync for User Approvals
+  const approvalsLiveChannel = window.BroadcastChannel ? new BroadcastChannel('engloray_approvals_live') : null;
+
+  // ── 4. INSTITUTIONS & SCHOOL-WISE CHAPTER APPROVAL DATA SYSTEM ──────────
+  let cachedInstitutions = null;
+  let activeSelectedInstitutionId = 'inst_greenpark';
+  let activeInstitutionCategoryFilter = 'ALL';
+
+  function loadInstitutionsData() {
+    const saved = localStorage.getItem('engloray_institutions_db');
+    if (saved) {
+      try {
+        cachedInstitutions = JSON.parse(saved);
+        if (Array.isArray(cachedInstitutions) && cachedInstitutions.length > 0) {
+          return cachedInstitutions;
+        }
+      } catch (e) {
+        console.warn('Failed to parse local institutions db', e);
+      }
+    }
+
+    // Default primary school with existing real data (Class 3rd to 10th)
+    cachedInstitutions = [
+      {
+        id: 'inst_greenpark',
+        name: 'Green Park International School',
+        code: 'GPS-01',
+        category: 'School',
+        location: 'Main Campus, Sector 4',
+        status: 'Active',
+        boardType: 'CBSE K-12',
+        grades: [
+          { gradeNum: 3, gradeName: 'CLASS 3rd' },
+          { gradeNum: 4, gradeName: 'CLASS 4th' },
+          { gradeNum: 5, gradeName: 'CLASS 5th' },
+          { gradeNum: 6, gradeName: 'CLASS 6th' },
+          { gradeNum: 7, gradeName: 'CLASS 7th' },
+          { gradeNum: 8, gradeName: 'CLASS 8th' },
+          { gradeNum: 9, gradeName: 'CLASS 9th' },
+          { gradeNum: 10, gradeName: 'CLASS 10th' }
+        ],
+        chapterApprovals: {
+          3: { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true },
+          4: { 1: true, 2: true },
+          5: { 1: true, 2: true },
+          6: { 1: true, 2: true },
+          7: { 1: true, 2: true },
+          8: { 1: true, 2: true },
+          9: { 1: true, 2: true },
+          10: { 1: true, 2: true }
+        }
+      }
+    ];
+
+    localStorage.setItem('engloray_institutions_db', JSON.stringify(cachedInstitutions));
+    return cachedInstitutions;
+  }
+
+  // 1. Cross-Origin PostMessage Listener (handles cross-port tab sync e.g. port 3001 <-> port 3000)
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'ENGLORAY_INSTITUTIONS_SYNC' && Array.isArray(e.data.data)) {
+      cachedInstitutions = e.data.data;
+      localStorage.setItem('engloray_institutions_db', JSON.stringify(cachedInstitutions));
+      if (document.getElementById('mentorInstitutionsView') && !document.getElementById('mentorInstitutionsView').classList.contains('hidden')) {
+        window.renderMentorInstitutionsView();
+      }
+    }
+  });
+
+  // 2. Broadcast Channel & Local Storage Sync for Institutions DB
+  const instLiveChannel = window.BroadcastChannel ? new BroadcastChannel('engloray_institutions_live') : null;
+
+  if (instLiveChannel) {
+    instLiveChannel.onmessage = (e) => {
+      if (e.data && (e.data.type === 'INSTITUTIONS_UPDATE' || e.data.type === 'ENGLORAY_INSTITUTIONS_SYNC')) {
+        if (Array.isArray(e.data.data)) {
+          cachedInstitutions = e.data.data;
+          localStorage.setItem('engloray_institutions_db', JSON.stringify(cachedInstitutions));
+        } else {
+          cachedInstitutions = null;
+        }
+        if (document.getElementById('mentorInstitutionsView') && !document.getElementById('mentorInstitutionsView').classList.contains('hidden')) {
+          window.renderMentorInstitutionsView();
+        }
+      }
+    };
+  }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'engloray_institutions_db') {
+      cachedInstitutions = null;
+      if (document.getElementById('mentorInstitutionsView') && !document.getElementById('mentorInstitutionsView').classList.contains('hidden')) {
+        window.renderMentorInstitutionsView();
+      }
+    }
+  });
+
+  function saveInstitutionsData() {
+    if (cachedInstitutions) {
+      const dataStr = JSON.stringify(cachedInstitutions);
+      localStorage.setItem('engloray_institutions_db', dataStr);
+      window.dispatchEvent(new Event('storage'));
+      
+      // Notify parent/opener tabs if open
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage({ type: 'ENGLORAY_INSTITUTIONS_SYNC', data: cachedInstitutions }, '*'); } catch (err) {}
+      }
+      if (window.parent && window.parent !== window) {
+        try { window.parent.postMessage({ type: 'ENGLORAY_INSTITUTIONS_SYNC', data: cachedInstitutions }, '*'); } catch (err) {}
+      }
+
+      if (instLiveChannel) {
+        try { instLiveChannel.postMessage({ type: 'INSTITUTIONS_UPDATE', data: cachedInstitutions, ts: Date.now() }); } catch (err) {}
+      }
+    }
+  }
+
+  window.selectActiveInstitution = function (instId) {
+    activeSelectedInstitutionId = instId;
+    window.renderMentorInstitutionsView();
+  };
+
+  window.setInstitutionCategoryFilter = function (cat) {
+    activeInstitutionCategoryFilter = cat;
+    window.renderMentorInstitutionsView();
+  };
+
+  window.toggleChapterSchoolApproval = function (instId, gradeNum, chapId) {
+    const insts = loadInstitutionsData();
+    const targetInst = insts.find(i => i.id === instId);
+    if (!targetInst) return;
+
+    if (!targetInst.chapterApprovals) targetInst.chapterApprovals = {};
+    if (!targetInst.chapterApprovals[gradeNum]) targetInst.chapterApprovals[gradeNum] = {};
+
+    const currentVal = targetInst.chapterApprovals[gradeNum][chapId] !== false; // default true
+    targetInst.chapterApprovals[gradeNum][chapId] = !currentVal;
+
+    saveInstitutionsData();
+    window.renderMentorInstitutionsView();
+
+    const newStatusText = !currentVal ? 'Approved ✅' : 'Revoked ⏳';
+    showToast(`${newStatusText} Chapter for ${targetInst.name}`, !currentVal ? 'success' : 'info');
+  };
+
+  window.approveAllChaptersForClass = function (instId, gradeNum) {
+    const insts = loadInstitutionsData();
+    const targetInst = insts.find(i => i.id === instId);
+    if (!targetInst) return;
+
+    if (!targetInst.chapterApprovals) targetInst.chapterApprovals = {};
+    if (!targetInst.chapterApprovals[gradeNum]) targetInst.chapterApprovals[gradeNum] = {};
+
+    const chaps = getChaptersForGrade(gradeNum) || [];
+    chaps.forEach(c => {
+      const cId = c.chapterNumber || c.id || 1;
+      targetInst.chapterApprovals[gradeNum][cId] = true;
+    });
+
+    saveInstitutionsData();
+    window.renderMentorInstitutionsView();
+    showToast(`🎉 All Chapters Approved for Class ${gradeNum} at ${targetInst.name}!`, 'success');
+  };
+
+  window.removeInstitution = function (instId) {
+    const insts = loadInstitutionsData();
+    const target = insts.find(i => i.id === instId);
+    if (!target) return;
+
+    if (confirm(`Are you sure you want to remove "${target.name}"? This action will unregister the campus from the LMS system.`)) {
+      const updated = insts.filter(i => i.id !== instId);
+      cachedInstitutions = updated;
+      saveInstitutionsData();
+
+      if (activeSelectedInstitutionId === instId) {
+        activeSelectedInstitutionId = updated.length > 0 ? updated[0].id : null;
+      }
+
+      window.renderMentorInstitutionsView();
+      showToast(`🗑️ Removed "${target.name}" from system`, 'info');
+    }
+  };
+
+  window.onInstitutionCategoryChange = function () {
+    const catSelect = document.getElementById('instInputCategory');
+    const cat = catSelect ? catSelect.value : 'School';
+    const schoolFields = document.getElementById('schoolSpecificConfigFields');
+    const collegeFields = document.getElementById('collegeSpecificConfigFields');
+
+    if (cat === 'College') {
+      if (schoolFields) schoolFields.style.display = 'none';
+      if (collegeFields) collegeFields.style.display = 'flex';
+    } else {
+      if (schoolFields) schoolFields.style.display = 'flex';
+      if (collegeFields) collegeFields.style.display = 'none';
+    }
+  };
+
+  window.openAddInstitutionModal = function () {
+    const modal = document.getElementById('modalAddInstitution');
+    if (modal) modal.classList.remove('hidden');
+    window.onInstitutionCategoryChange();
+  };
+
+  window.closeAddInstitutionModal = function () {
+    const modal = document.getElementById('modalAddInstitution');
+    if (modal) modal.classList.add('hidden');
+  };
+
+  window.handleCreateInstitutionSubmit = function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+
+    const nameInput = document.getElementById('instInputName');
+    const catInput = document.getElementById('instInputCategory');
+    const codeInput = document.getElementById('instInputCode');
+    const locInput = document.getElementById('instInputLocation');
+
+    const name = nameInput ? nameInput.value.trim() : '';
+    const category = catInput ? catInput.value : 'School';
+    const code = codeInput && codeInput.value.trim() ? codeInput.value.trim() : `INST-${Date.now().toString().slice(-4)}`;
+    const location = locInput && locInput.value.trim() ? locInput.value.trim() : 'Main Campus';
+
+    if (!name) {
+      showToast('⚠️ Please enter an institution name', 'error');
+      return;
+    }
+
+    const insts = loadInstitutionsData();
+    let newInst = null;
+
+    if (category === 'College') {
+      const deptsInput = document.getElementById('instCollegeDepts');
+      const chapsInput = document.getElementById('instCollegeChapters');
+
+      const deptsRaw = deptsInput && deptsInput.value.trim() 
+        ? deptsInput.value.split(',').map(s => s.trim()).filter(Boolean)
+        : ['Computer Science & Tech', 'AI & Data Science', 'Electronics & Communication'];
+
+      const customChapsRaw = chapsInput && chapsInput.value.trim()
+        ? chapsInput.value.split(',').map(s => s.trim()).filter(Boolean)
+        : ['Data Structures & Algorithms', 'Operating Systems & Cloud', 'Web Engineering', 'Machine Learning'];
+
+      const collegeDepts = deptsRaw.map((deptName, idx) => {
+        return {
+          deptId: idx + 1,
+          deptName: deptName,
+          chapters: customChapsRaw.map((chapTitle, cIdx) => ({
+            chapterNumber: cIdx + 1,
+            title: chapTitle,
+            description: `Advanced core syllabus module for ${deptName} department.`
+          }))
+        };
+      });
+
+      newInst = {
+        id: `inst_${Date.now()}`,
+        name: name,
+        code: code,
+        category: 'College',
+        location: location,
+        status: 'Active',
+        boardType: 'Autonomous University / Higher Ed',
+        departments: collegeDepts,
+        chapterApprovals: {
+          1: { 1: true, 2: true, 3: true, 4: true },
+          2: { 1: true, 2: true, 3: true, 4: true },
+          3: { 1: true, 2: true, 3: true, 4: true }
+        }
+      };
+    } else {
+      const chapsInput = document.getElementById('instSchoolChapters');
+      const schoolChapsRaw = chapsInput && chapsInput.value.trim()
+        ? chapsInput.value.split(',').map(s => s.trim()).filter(Boolean)
+        : null;
+
+      const schoolGrades = [
+        { gradeNum: 3, gradeName: 'CLASS 3rd' },
+        { gradeNum: 4, gradeName: 'CLASS 4th' },
+        { gradeNum: 5, gradeName: 'CLASS 5th' },
+        { gradeNum: 6, gradeName: 'CLASS 6th' },
+        { gradeNum: 7, gradeName: 'CLASS 7th' },
+        { gradeNum: 8, gradeName: 'CLASS 8th' },
+        { gradeNum: 9, gradeName: 'CLASS 9th' },
+        { gradeNum: 10, gradeName: 'CLASS 10th' }
+      ];
+
+      newInst = {
+        id: `inst_${Date.now()}`,
+        name: name,
+        code: code,
+        category: 'School',
+        location: location,
+        status: 'Active',
+        boardType: 'State / CBSE Board',
+        grades: schoolGrades,
+        customChapters: schoolChapsRaw,
+        chapterApprovals: {
+          3: { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true },
+          4: { 1: true, 2: true },
+          5: { 1: true, 2: true }
+        }
+      };
+    }
+
+    insts.push(newInst);
+    saveInstitutionsData();
+    activeSelectedInstitutionId = newInst.id;
+
+    if (nameInput) nameInput.value = '';
+    if (codeInput) codeInput.value = '';
+    if (locInput) locInput.value = '';
+
+    window.closeAddInstitutionModal();
+    window.renderMentorInstitutionsView();
+
+    showToast(`🏫 Registered new ${category}: ${name}!`, 'success');
+  };
+
+  // Render Mentor College / School Management View
+  window.renderMentorInstitutionsView = function () {
+    const container = document.getElementById('mentorInstitutionsContainer');
+    if (!container) return;
+
+    const insts = loadInstitutionsData();
+    const filteredInsts = insts.filter(i => {
+      if (activeInstitutionCategoryFilter === 'ALL') return true;
+      return i.category === activeInstitutionCategoryFilter;
+    });
+
+    let selectedInst = insts.find(i => i.id === activeSelectedInstitutionId);
+    if (!selectedInst && filteredInsts.length > 0) {
+      selectedInst = filteredInsts[0];
+      activeSelectedInstitutionId = selectedInst.id;
+    }
+
+    // Render Top Cards Grid for Schools & Colleges
+    const instCardsHtml = filteredInsts.map(inst => {
+      const isSelected = inst.id === activeSelectedInstitutionId;
+      const subGroupCount = inst.category === 'College' 
+        ? ((inst.departments || []).length || 3) + ' Departments'
+        : ((inst.grades || []).length || 8) + ' Classes';
+
+      return `
+        <div onclick="window.selectActiveInstitution('${inst.id}')" 
+             style="border:2px solid ${isSelected ? '#2563eb' : '#e2e8f0'}; border-radius:16px; padding:18px 20px; background:${isSelected ? '#eff6ff' : '#ffffff'}; cursor:pointer; transition:all 0.2s ease; box-shadow:${isSelected ? '0 8px 24px rgba(37,99,235,0.15)' : '0 2px 6px rgba(0,0,0,0.02)'}; position:relative;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span class="badge" style="font-size:0.68rem; font-weight:800; padding:3px 8px; border-radius:6px; text-transform:uppercase; background:${inst.category === 'College' ? '#f3e8ff' : '#dbeafe'}; color:${inst.category === 'College' ? '#7c3aed' : '#1e40af'};">
+              ${escapeHtml(inst.category)}
+            </span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              ${isSelected ? '<span style="font-size:0.7rem; font-weight:800; color:#16a34a; background:#dcfce7; padding:2px 8px; border-radius:6px;"><i class="fa-solid fa-circle-check"></i> Active</span>' : ''}
+              <button type="button" 
+                      onclick="event.stopPropagation(); window.removeInstitution('${inst.id}'); return false;" 
+                      style="background:transparent; border:none; color:#ef4444; font-size:0.85rem; padding:4px 6px; border-radius:6px; cursor:pointer;" 
+                      title="Remove Campus">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+            </div>
+          </div>
+          
+          <h4 style="font-size:1.05rem; font-weight:800; color:#0f172a; margin:0 0 4px 0; line-height:1.25;">
+            ${escapeHtml(inst.name)}
+          </h4>
+          <div style="font-size:0.775rem; color:#64748b; margin-bottom:12px;">
+            <i class="fa-solid fa-location-dot text-blue"></i> ${escapeHtml(inst.location || 'Main Campus')}
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; padding-top:10px; border-top:1px solid ${isSelected ? '#bfdbfe' : '#f1f5f9'}; font-size:0.775rem; font-weight:700; color:#475569;">
+            <span>${subGroupCount}</span>
+            <span style="color:#2563eb;">${isSelected ? 'Viewing Chapters ↓' : 'Click to View Chapters →'}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // If a Campus is selected, render its details & class-wise / department-wise chapter approvals
+    let selectedDetailsHtml = '';
+    if (!selectedInst) {
+      selectedDetailsHtml = `
+        <div style="border:2px dashed #cbd5e1; border-radius:20px; padding:48px 24px; text-align:center; background:#f8fafc; margin-top:24px;">
+          <div style="width:56px; height:56px; border-radius:50%; background:#eff6ff; color:#2563eb; display:inline-flex; align-items:center; justify-content:center; font-size:1.6rem; margin-bottom:12px;">
+            <i class="fa-solid fa-hand-pointer"></i>
+          </div>
+          <h3 style="font-size:1.15rem; font-weight:800; color:#0f172a; margin:0 0 6px 0;">Select a School or College Above</h3>
+          <p style="font-size:0.875rem; color:#64748b; max-width:460px; margin:0 auto;">
+            Click on any School or College card above to inspect its class/department-wise chapters and approve curriculum content for that specific campus.
+          </p>
+        </div>
+      `;
+    } else {
+      const instApprovals = selectedInst.chapterApprovals || {};
+      let subCardsHtml = '';
+
+      if (selectedInst.category === 'College') {
+        // COLLEGE DEPARTMENTS RENDER
+        const depts = selectedInst.departments || [
+          {
+            deptId: 1,
+            deptName: 'Department of Computer Science & Engineering',
+            chapters: [
+              { chapterNumber: 1, title: 'Data Structures & Algorithms', description: 'Arrays, Trees, Graphs and Algorithmic Complexity' },
+              { chapterNumber: 2, title: 'Operating Systems & Cloud Architecture', description: 'Process scheduling, concurrency, virtual memory and AWS fundamentals' },
+              { chapterNumber: 3, title: 'Full Stack Web Engineering', description: 'Modern JavaScript, React, RESTful APIs, and DB Management' }
+            ]
+          },
+          {
+            deptId: 2,
+            deptName: 'Department of Artificial Intelligence & Data Science',
+            chapters: [
+              { chapterNumber: 1, title: 'Applied Machine Learning & Neural Networks', description: 'Supervised/unsupervised models and Deep Learning with PyTorch' },
+              { chapterNumber: 2, title: 'Big Data Processing & Pipelines', description: 'Distributed data handling with Hadoop, Spark, and SQL Analytics' }
+            ]
+          }
+        ];
+
+        subCardsHtml = depts.map(d => {
+          const dApprovals = instApprovals[d.deptId] || {};
+          const chapRows = d.chapters.map(c => {
+            const chapId = c.chapterNumber || 1;
+            const isApproved = dApprovals[chapId] !== false;
+            const rawTitle = c.title || (`Chapter ${chapId}`);
+            const displayTitle = rawTitle.toLowerCase().startsWith('chapter') ? rawTitle : `Chapter ${chapId}: ${rawTitle}`;
+
+            return `
+              <div style="padding:14px 18px; border-bottom:1px solid #f1f5f9; background:#ffffff;">
+                <div style="font-weight:700; font-size:0.875rem; color:#0f172a; display:flex; align-items:center; gap:8px; line-height:1.35;">
+                  <i class="fa-solid fa-book-bookmark text-purple" style="flex-shrink:0;"></i> ${escapeHtml(displayTitle)}
+                </div>
+                <div style="font-size:0.775rem; color:#64748b; margin-top:4px; line-height:1.45;">
+                  ${escapeHtml(c.description || 'Core higher-education learning module and lab practicals.')}
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                  <span class="badge ${isApproved ? 'badge-soft-success' : 'badge-soft-warning'}" style="font-size:0.725rem; font-weight:700; padding:5px 10px; border-radius:8px; white-space:nowrap !important;">
+                    ${isApproved ? '<i class="fa-solid fa-circle-check"></i> Approved for Campus' : '<i class="fa-solid fa-clock"></i> Pending Approval'}
+                  </span>
+
+                  <button type="button" class="btn btn-sm" 
+                          onclick="window.toggleChapterSchoolApproval('${selectedInst.id}', ${d.deptId}, ${chapId}); return false;" 
+                          style="border-radius:10px; font-size:0.775rem; font-weight:700; padding:6px 14px; white-space:nowrap !important; border:1px solid ${isApproved ? '#fca5a5' : '#10b981'}; background:${isApproved ? '#fff5f5' : '#10b981'}; color:${isApproved ? '#dc2626' : '#ffffff'}; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                    ${isApproved ? '<i class="fa-solid fa-xmark"></i> Revoke Approval' : '<i class="fa-solid fa-check"></i> Approve Chapter'}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          const totalApprovedInDept = d.chapters.filter(c => dApprovals[c.chapterNumber || 1] !== false).length;
+
+          return `
+            <div style="border:1px solid #cbd5e1; border-radius:16px; margin-bottom:16px; background:#ffffff; box-shadow:0 2px 8px rgba(0,0,0,0.03); overflow:hidden;">
+              <div style="background:#faf5ff; padding:14px 20px; border-bottom:1px solid #e9d5ff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <h4 style="font-size:1rem; font-weight:800; color:#581c87; margin:0;">
+                    <i class="fa-solid fa-building-columns text-purple"></i> ${escapeHtml(d.deptName)}
+                  </h4>
+                  <span style="font-size:0.775rem; color:#7e22ce; font-weight:600;">
+                    ${totalApprovedInDept} of ${d.chapters.length} Modules Approved for ${escapeHtml(selectedInst.name)}
+                  </span>
+                </div>
+
+                <button type="button" class="btn btn-sm btn-outline-primary" 
+                        onclick="window.approveAllChaptersForClass('${selectedInst.id}', ${d.deptId}); return false;" 
+                        style="border-radius:10px; font-weight:700; font-size:0.775rem; padding:6px 14px; white-space:nowrap !important;">
+                  <i class="fa-solid fa-check-double"></i> Approve All (${escapeHtml(d.deptName)})
+                </button>
+              </div>
+
+              <div>
+                ${d.chapters.length > 0 ? chapRows : '<p style="padding:16px; font-size:0.825rem; color:#94a3b8; margin:0;">No active modules configured for this department.</p>'}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        // SCHOOL CLASSES RENDER
+        const instGrades = selectedInst.grades || [
+          { gradeNum: 3, gradeName: 'CLASS 3rd' },
+          { gradeNum: 4, gradeName: 'CLASS 4th' },
+          { gradeNum: 5, gradeName: 'CLASS 5th' },
+          { gradeNum: 6, gradeName: 'CLASS 6th' },
+          { gradeNum: 7, gradeName: 'CLASS 7th' },
+          { gradeNum: 8, gradeName: 'CLASS 8th' },
+          { gradeNum: 9, gradeName: 'CLASS 9th' },
+          { gradeNum: 10, gradeName: 'CLASS 10th' }
+        ];
+
+        subCardsHtml = instGrades.map(g => {
+          let chaps = getChaptersForGrade(g.gradeNum) || [];
+          if (selectedInst.customChapters && selectedInst.customChapters.length > 0) {
+            chaps = selectedInst.customChapters.map((title, i) => ({
+              chapterNumber: i + 1,
+              title: title,
+              description: 'Custom curriculum module for school students.'
+            }));
+          }
+
+          const gApprovals = instApprovals[g.gradeNum] || {};
+
+          const chapRows = chaps.map(c => {
+            const chapId = c.chapterNumber || c.id || 1;
+            const isApproved = gApprovals[chapId] !== false; // default true unless false
+            const rawTitle = c.title || (`Chapter ${chapId}`);
+            const displayTitle = rawTitle.toLowerCase().startsWith('chapter') ? rawTitle : `Chapter ${chapId}: ${rawTitle}`;
+
+            return `
+              <div style="padding:14px 18px; border-bottom:1px solid #f1f5f9; background:#ffffff;">
+                <div style="font-weight:700; font-size:0.875rem; color:#0f172a; display:flex; align-items:center; gap:8px; line-height:1.35;">
+                  <i class="fa-solid fa-book-bookmark text-blue" style="flex-shrink:0;"></i> ${escapeHtml(displayTitle)}
+                </div>
+                <div style="font-size:0.775rem; color:#64748b; margin-top:4px; line-height:1.45;">
+                  ${escapeHtml(c.description || 'Core learning module and practical lab drills')}
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                  <span class="badge ${isApproved ? 'badge-soft-success' : 'badge-soft-warning'}" style="font-size:0.725rem; font-weight:700; padding:5px 10px; border-radius:8px; white-space:nowrap !important;">
+                    ${isApproved ? '<i class="fa-solid fa-circle-check"></i> Approved for Campus' : '<i class="fa-solid fa-clock"></i> Pending Approval'}
+                  </span>
+
+                  <button type="button" class="btn btn-sm" 
+                          onclick="window.toggleChapterSchoolApproval('${selectedInst.id}', ${g.gradeNum}, ${chapId}); return false;" 
+                          style="border-radius:10px; font-size:0.775rem; font-weight:700; padding:6px 14px; white-space:nowrap !important; border:1px solid ${isApproved ? '#fca5a5' : '#10b981'}; background:${isApproved ? '#fff5f5' : '#10b981'}; color:${isApproved ? '#dc2626' : '#ffffff'}; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                    ${isApproved ? '<i class="fa-solid fa-xmark"></i> Revoke Approval' : '<i class="fa-solid fa-check"></i> Approve Chapter'}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          const totalApprovedInClass = chaps.filter(c => gApprovals[c.chapterNumber || c.id || 1] !== false).length;
+
+          return `
+            <div style="border:1px solid #cbd5e1; border-radius:16px; margin-bottom:16px; background:#ffffff; box-shadow:0 2px 8px rgba(0,0,0,0.03); overflow:hidden;">
+              <div style="background:#f8fafc; padding:14px 20px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <h4 style="font-size:1rem; font-weight:800; color:#0f172a; margin:0;">
+                    <i class="fa-solid fa-chalkboard-user text-blue"></i> ${escapeHtml(g.gradeName)}
+                  </h4>
+                  <span style="font-size:0.775rem; color:#64748b; font-weight:600;">
+                    ${totalApprovedInClass} of ${chaps.length} Chapters Approved for ${escapeHtml(selectedInst.name)}
+                  </span>
+                </div>
+
+                <button type="button" class="btn btn-sm btn-outline-primary" 
+                        onclick="window.approveAllChaptersForClass('${selectedInst.id}', ${g.gradeNum}); return false;" 
+                        style="border-radius:10px; font-weight:700; font-size:0.775rem; padding:6px 14px; white-space:nowrap !important;">
+                  <i class="fa-solid fa-check-double"></i> Approve All (${escapeHtml(g.gradeName)})
+                </button>
+              </div>
+
+              <div>
+                ${chaps.length > 0 ? chapRows : '<p style="padding:16px; font-size:0.825rem; color:#94a3b8; margin:0;">No active chapters configured for this class.</p>'}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      selectedDetailsHtml = `
+        <!-- Active Institution Banner Card -->
+        <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #2563eb 100%); color:#ffffff; border-radius:22px; padding:24px 26px; margin-bottom:24px; box-shadow:0 12px 30px rgba(15,23,42,0.25); position:relative; overflow:hidden;">
+          <div style="position:absolute; right:-30px; top:-30px; width:170px; height:170px; background:rgba(255,255,255,0.06); border-radius:50%; pointer-events:none;"></div>
+          
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <span style="background:#ffffff; color:#2563eb; font-weight:800; font-size:0.725rem; text-transform:uppercase; padding:4px 14px; border-radius:20px; letter-spacing:0.04em;">
+              ${escapeHtml(selectedInst.category)}
+            </span>
+            <span style="font-size:0.775rem; color:#ffffff; font-weight:700; background:rgba(255,255,255,0.14); padding:4px 12px; border-radius:20px; backdrop-filter:blur(4px);">
+              Code: ${escapeHtml(selectedInst.code || 'GPS-01')}
+            </span>
+            <span style="font-size:0.775rem; color:#ffffff; font-weight:700; background:rgba(255,255,255,0.14); padding:4px 12px; border-radius:20px; backdrop-filter:blur(4px);">
+              ${escapeHtml(selectedInst.boardType || (selectedInst.category === 'College' ? 'University Tech' : 'CBSE Board'))}
+            </span>
+          </div>
+
+          <h2 style="font-size:1.4rem; font-weight:800; color:#ffffff; margin:0 0 6px 0; letter-spacing:-0.01em; line-height:1.3;">
+            ${escapeHtml(selectedInst.name)}
+          </h2>
+          <p style="font-size:0.875rem; color:rgba(255,255,255,0.85); margin:0; display:flex; align-items:center; gap:6px;">
+            <i class="fa-solid fa-location-dot" style="color:#60a5fa;"></i> ${escapeHtml(selectedInst.location || 'Main Campus, Sector 4')}
+          </p>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:18px; padding-top:16px; border-top:1px solid rgba(255,255,255,0.12); flex-wrap:wrap; gap:12px;">
+            <div style="background:rgba(16,185,129,0.15); border:1px solid #10b981; color:#34d399; font-weight:700; font-size:0.8rem; border-radius:20px; padding:6px 16px; display:inline-flex; align-items:center; gap:6px;">
+              <i class="fa-solid fa-circle-check"></i> ${escapeHtml(selectedInst.status)} Campus
+            </div>
+
+            <button type="button" class="btn btn-sm" 
+                    onclick="window.removeInstitution('${selectedInst.id}'); return false;" 
+                    style="background:rgba(239,68,68,0.15); border:1px solid #ef4444; color:#fca5a5; font-weight:700; font-size:0.8rem; border-radius:20px; padding:6px 16px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:all 0.2s ease;">
+              <i class="fa-solid fa-trash-can"></i> Remove Campus
+            </button>
+          </div>
+        </div>
+
+        <!-- Class/Department-Wise Chapter Approvals -->
+        <div style="margin-top:20px;">
+          <h3 style="font-size:1.15rem; font-weight:800; color:#0f172a; margin-bottom:14px;">
+            <i class="fa-solid fa-list-check text-blue"></i> ${selectedInst.category === 'College' ? 'Department-Wise Modules' : 'Class-Wise Chapter Approvals'} (${escapeHtml(selectedInst.name)})
+          </h3>
+          ${subCardsHtml}
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      <!-- Redesigned Premium Hero Header Banner -->
+      <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #1e40af 100%); border-radius: 20px; padding: 22px 24px; color: #ffffff; margin-bottom: 24px; box-shadow: 0 10px 30px rgba(15,23,42,0.12); position: relative; overflow: hidden;">
+        <div style="position: absolute; right: -20px; top: -20px; width: 140px; height: 140px; background: rgba(255,255,255,0.05); border-radius: 50%; pointer-events: none;"></div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; position: relative; z-index: 1;">
+          <div style="flex: 1 1 280px;">
+            <div style="display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.12); padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; color: #93c5fd; margin-bottom: 8px; backdrop-filter: blur(4px);">
+              <i class="fa-solid fa-building-columns"></i> Institutional Campus Management
+            </div>
+            <h1 style="font-size: 1.45rem; font-weight: 800; color: #ffffff; margin: 0 0 4px 0; letter-spacing: -0.02em;">
+              College / School
+            </h1>
+            <p style="font-size: 0.85rem; color: rgba(255,255,255,0.85); margin: 0; line-height: 1.4;">
+              Manage campus-wise class &amp; department approvals and register new institutions.
+            </p>
+          </div>
+
+          <button type="button" class="btn btn-primary" onclick="window.openAddInstitutionModal()" style="background: #ffffff; color: #1e40af; font-weight: 800; font-size: 0.875rem; border-radius: 14px; padding: 10px 20px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15); transition: transform 0.2s ease;">
+            <i class="fa-solid fa-plus-circle" style="color: #2563eb;"></i> Add New School / College
+          </button>
+        </div>
+
+        <!-- Segmented Category Control Bar inside Header -->
+        <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.15); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+          <div style="display: inline-flex; background: rgba(15,23,42,0.4); padding: 4px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12); gap: 4px;">
+            <button type="button" class="role-tab-pill ${activeInstitutionCategoryFilter === 'ALL' ? 'active' : ''}" onclick="window.setInstitutionCategoryFilter('ALL')" style="padding: 6px 16px; border-radius: 9px; border: none; font-size: 0.8rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease; background:${activeInstitutionCategoryFilter === 'ALL' ? '#ffffff' : 'transparent'}; color:${activeInstitutionCategoryFilter === 'ALL' ? '#1e40af' : 'rgba(255,255,255,0.85)'};">
+              All Campuses (${insts.length})
+            </button>
+            <button type="button" class="role-tab-pill ${activeInstitutionCategoryFilter === 'School' ? 'active' : ''}" onclick="window.setInstitutionCategoryFilter('School')" style="padding: 6px 16px; border-radius: 9px; border: none; font-size: 0.8rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease; background:${activeInstitutionCategoryFilter === 'School' ? '#ffffff' : 'transparent'}; color:${activeInstitutionCategoryFilter === 'School' ? '#1e40af' : 'rgba(255,255,255,0.85)'};">
+              🏫 Schools (${insts.filter(i => i.category === 'School').length})
+            </button>
+            <button type="button" class="role-tab-pill ${activeInstitutionCategoryFilter === 'College' ? 'active' : ''}" onclick="window.setInstitutionCategoryFilter('College')" style="padding: 6px 16px; border-radius: 9px; border: none; font-size: 0.8rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease; background:${activeInstitutionCategoryFilter === 'College' ? '#ffffff' : 'transparent'}; color:${activeInstitutionCategoryFilter === 'College' ? '#1e40af' : 'rgba(255,255,255,0.85)'};">
+              🏛️ Colleges (${insts.filter(i => i.category === 'College').length})
+            </button>
+          </div>
+
+          <span style="font-size: 0.775rem; color: rgba(255,255,255,0.8); font-weight: 600; display: flex; align-items: center; gap: 6px;">
+            <i class="fa-solid fa-circle-info" style="color: #60a5fa;"></i> Select a campus card below to inspect its modules
+          </span>
+        </div>
+      </div>
+
+      <!-- Campus Cards Grid -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:14px; margin-bottom:24px;">
+        ${instCardsHtml}
+      </div>
+
+      <!-- Selected Campus Class-Wise Chapter Approvals -->
+      ${selectedDetailsHtml}
+    `;
+  };
+
+  window.renderMentorApprovalsQueue = async function () {
     const container = document.getElementById('mentorApprovalsContainer');
     if (!container) return;
 
-    const queue = getApprovalQueue();
-    const pendingList = queue.filter(u => u.status === 'PENDING');
+    let pendingList = [];
+    const mentorSchool = getCurrentUserSchool();
+    const tok = localStorage.getItem('lms_token');
+
+    // 1. Try to fetch pending users from backend API (school-isolated)
+    try {
+      if (tok) {
+        const res = await fetch(`${API_BASE}/admin/pending-users`, {
+          headers: { 'Authorization': `Bearer ${tok}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            pendingList = data.map(u => ({
+              id: u.id,
+              name: u.fullName,
+              email: u.email,
+              role: u.role === 'ROLE_PARENT' ? 'Parent' : 'Student',
+              institution: u.schoolName || 'Green Park International School',
+              schoolId: u.schoolId,
+              status: 'PENDING'
+            }));
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[LMS] Could not fetch pending users from backend:', e);
+    }
+
+    // 2. Fallback to local queue (filtered by mentor's school)
+    if (pendingList.length === 0) {
+      const queue = getApprovalQueue();
+      pendingList = queue.filter(u => {
+        if (u.status !== 'PENDING') return false;
+        if (mentorSchool.schoolId && u.schoolId) return String(u.schoolId) === String(mentorSchool.schoolId);
+        return true;
+      });
+    }
+
+    // Update approval badge count in dashboard header if element exists
+    const badgeEl = document.getElementById('approvalCountBadge');
+    if (badgeEl) badgeEl.textContent = pendingList.length;
 
     if (pendingList.length === 0) {
       // Clear Queue UI (Exact match to Image 1)
@@ -3441,27 +4690,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
         <div style="display: flex; flex-direction: column; gap: 12px;">
           ${pendingList.map(user => `
-            <div class="node-card" style="display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; border-radius: 16px; border: 1px solid #cbd5e1; background: #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.03);">
-              <div style="display: flex; align-items: center; gap: 14px;">
-                <div style="width: 44px; height: 44px; border-radius: 12px; background: ${user.role === 'Student' ? '#dbeafe' : '#fef3c7'}; color: ${user.role === 'Student' ? '#1e40af' : '#b45309'}; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; font-weight: 700;">
+            <div class="node-card" style="display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; border-radius: 16px; border: 1px solid #cbd5e1; background: #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.03); flex-wrap: wrap; gap: 12px;">
+              <div style="display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1 1 200px;">
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: ${user.role === 'Student' ? '#dbeafe' : '#fef3c7'}; color: ${user.role === 'Student' ? '#1e40af' : '#b45309'}; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; font-weight: 700; flex-shrink: 0;">
                   <i class="fa-solid ${user.role === 'Student' ? 'fa-user-graduate' : 'fa-user-group'}"></i>
                 </div>
-                <div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-weight: 700; font-size: 1.05rem; color: #0f172a;">${escapeHtml(user.name)}</span>
-                    <span class="role-badge ${user.role.toLowerCase()}" style="font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; text-transform: uppercase;">${escapeHtml(user.role)}</span>
+                <div style="min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span style="font-weight: 700; font-size: 1.05rem; color: #0f172a; white-space: nowrap;">${escapeHtml(user.name)}</span>
+                    <span class="role-badge ${user.role.toLowerCase()}" style="font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; text-transform: uppercase; white-space: nowrap;">${escapeHtml(user.role)}</span>
                   </div>
-                  <p style="font-size: 0.825rem; color: #64748b; margin-top: 2px;">
+                  <p style="font-size: 0.825rem; color: #64748b; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     ${escapeHtml(user.email)} &bull; ${escapeHtml(user.grade || 'Grade 4')} &bull; <i class="fa-regular fa-clock"></i> ${escapeHtml(user.registeredAt || 'Just now')}
                   </p>
                 </div>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <button type="button" class="btn btn-sm btn-approve-user" data-user-id="${user.id}" style="border-radius: 20px; background: #10b981; color: #ffffff; border: none; padding: 8px 18px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+              <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
+                <button type="button" class="btn btn-sm btn-approve-user" data-user-id="${user.id}" style="border-radius: 14px; background: #10b981; color: #ffffff; border: none; padding: 10px 18px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap !important; font-size: 0.85rem; flex-shrink: 0;">
                   <i class="fa-solid fa-check"></i> Approve Access
                 </button>
-                <button type="button" class="btn btn-sm btn-reject-user" data-user-id="${user.id}" style="border-radius: 20px; background: #ef4444; color: #ffffff; border: none; padding: 8px 16px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <button type="button" class="btn btn-sm btn-reject-user" data-user-id="${user.id}" style="border-radius: 14px; background: #ef4444; color: #ffffff; border: none; padding: 10px 16px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap !important; font-size: 0.85rem; flex-shrink: 0;">
                   <i class="fa-solid fa-xmark"></i> Reject
                 </button>
               </div>
@@ -3579,24 +4828,26 @@ document.addEventListener('DOMContentLoaded', () => {
       { id: 905, fullName: 'Sam Parent', email: 'sam.parent@gmail.com', gradeNumber: 3, section: '', status: 'Approved', role: 'ROLE_PARENT' }
     ];
 
-    // Combine backend + local sync users
+    const mentorSchool = getCurrentUserSchool();
+
+    // Combine backend + local sync users (filtered by mentor's school)
     let studentsPool = [...cachedStudentsList];
     localUsers.forEach(lu => {
       const isStud = lu.role === 'ROLE_STUDENT' || lu.role === 'STUDENT';
-      if (isStud && !studentsPool.some(s => s.email && lu.email && s.email.toLowerCase() === lu.email.toLowerCase())) {
+      const schoolMatch = !lu.schoolId || !mentorSchool.schoolId || String(lu.schoolId) === String(mentorSchool.schoolId);
+      if (isStud && schoolMatch && !studentsPool.some(s => s.email && lu.email && s.email.toLowerCase() === lu.email.toLowerCase())) {
         studentsPool.push(lu);
       }
     });
-    if (studentsPool.length === 0) studentsPool = seedStudents;
 
     let parentsPool = [...cachedParentsList];
     localUsers.forEach(lu => {
       const isParent = lu.role === 'ROLE_PARENT' || lu.role === 'PARENT';
-      if (isParent && !parentsPool.some(p => p.email && lu.email && p.email.toLowerCase() === lu.email.toLowerCase())) {
+      const schoolMatch = !lu.schoolId || !mentorSchool.schoolId || String(lu.schoolId) === String(mentorSchool.schoolId);
+      if (isParent && schoolMatch && !parentsPool.some(p => p.email && lu.email && p.email.toLowerCase() === lu.email.toLowerCase())) {
         parentsPool.push(lu);
       }
     });
-    if (parentsPool.length === 0) parentsPool = seedParents;
 
     const activeList = currentMentorUserRoleFilter === 'STUDENT' ? studentsPool : parentsPool;
 
@@ -3839,19 +5090,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // LEVEL 1: TERMS CARDS
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // LEVEL 1: TERMS CARDS
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     if (currentStudentNavLevel === 'terms') {
       if (breadcrumbEl) {
         breadcrumbEl.innerHTML = `
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.875rem;">
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+          <div style="display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;white-space:nowrap;padding:4px 0;max-width:100%;">
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-layer-group"></i> Classes
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-graduation-cap"></i> ${escapeHtml(gradeName)}
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <span style="border-radius:20px;padding:4px 14px;background:#2563eb;color:#ffffff;font-weight:700;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <span style="border-radius:20px;padding:4px 12px;background:#2563eb;color:#ffffff;font-weight:700;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-calendar-days"></i> Terms
             </span>
           </div>
@@ -3860,35 +5114,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
       container.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;background:#ffffff;padding:16px 20px;border-radius:14px;border:1px solid #e2e8f0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#ffffff;padding:16px 20px;border-radius:16px;border:1px solid #e2e8f0;flex-wrap:wrap;gap:10px;">
             <div>
-              <h3 style="font-size:1.15rem;font-weight:700;color:#0f172a;margin-bottom:2px;">
+              <h3 style="font-size:1.15rem;font-weight:700;color:#0f172a;margin:0 0 2px 0;">
                 <i class="fa-solid fa-calendar-days text-blue"></i> Scheduled Terms (${escapeHtml(gradeName)})
               </h3>
-              <p style="font-size:0.825rem;color:#64748b;">Click a term card to view all scheduled chapters and lessons.</p>
+              <p style="font-size:0.825rem;color:#64748b;margin:0;">Click a term card to view all scheduled chapters and lessons.</p>
             </div>
-            <span style="font-size:0.775rem;background:#dcfce7;color:#15803d;padding:4px 12px;border-radius:12px;font-weight:700;">
+            <span style="font-size:0.775rem;background:#dcfce7;color:#15803d;padding:4px 12px;border-radius:20px;font-weight:700;white-space:nowrap !important;">
               ${termsList.length} Term${termsList.length !== 1 ? 's' : ''} Active
             </span>
           </div>
 
           ${termsList.map((term, idx) => `
             <div class="node-card term-interactive-card" id="btnStudentSelectTerm_${idx}"
-              style="cursor:pointer;background:#ffffff;border:1px solid #cbd5e1;border-radius:16px;padding:22px 28px;box-shadow:0 4px 12px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <h3 style="font-size:1.3rem;font-weight:800;color:#0f172a;font-family:'Outfit',sans-serif;margin-bottom:4px;">
-                  ${escapeHtml(term.title || `TERM ${term.termNumber}`)} !
-                </h3>
-                <p style="font-size:0.85rem;color:#64748b;margin:0;">
-                  ${escapeHtml(gradeName)} • ${(term.chapters && term.chapters.length > 0) ? term.chapters.length + ' Chapters' : 'View Chapters'}
-                </p>
-              </div>
-              <div style="display:flex;align-items:center;gap:12px;">
-                <span style="font-size:0.775rem;font-weight:700;color:#10b981;background:#dcfce7;padding:4px 12px;border-radius:10px;">
+              style="cursor:pointer;background:#ffffff;border:1px solid #cbd5e1;border-radius:18px;padding:20px;box-shadow:0 4px 14px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;flex-direction:column;gap:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;width:100%;">
+                <div style="min-width:0;flex:1;">
+                  <h3 style="font-size:1.25rem;font-weight:800;color:#0f172a;font-family:'Outfit',sans-serif;margin:0 0 4px 0;">
+                    ${escapeHtml(term.title || `TERM ${term.termNumber}`)} !
+                  </h3>
+                  <p style="font-size:0.825rem;color:#64748b;margin:0;">
+                    ${escapeHtml(gradeName)} &bull; ${(term.chapters && term.chapters.length > 0) ? term.chapters.length + ' Chapters' : 'View Chapters'}
+                  </p>
+                </div>
+                <span style="font-size:0.75rem;font-weight:700;color:#10b981;background:#dcfce7;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;">
                   <i class="fa-solid fa-lock-open"></i> Active
                 </span>
-                <button type="button" class="btn btn-primary btn-sm" style="border-radius:20px;font-weight:600;padding:8px 18px;">
-                  View Chapters &rarr;
+              </div>
+              <div style="display:flex;justify-content:flex-end;width:100%;border-top:1px solid #f1f5f9;padding-top:12px;">
+                <button type="button" class="btn btn-primary btn-sm" style="border-radius:14px;font-weight:700;padding:10px 20px;width:100%;display:flex;justify-content:center;align-items:center;gap:6px;font-size:0.875rem;">
+                  <span>View Chapters</span> &rarr;
                 </button>
               </div>
             </div>
@@ -3913,16 +5169,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (breadcrumbEl) {
         breadcrumbEl.innerHTML = `
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.875rem;">
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+          <div style="display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;white-space:nowrap;padding:4px 0;max-width:100%;">
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-layer-group"></i> Classes
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-graduation-cap"></i> ${escapeHtml(gradeName)}
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <span style="border-radius:20px;padding:4px 14px;background:#2563eb;color:#ffffff;font-weight:700;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <span style="border-radius:20px;padding:4px 12px;background:#2563eb;color:#ffffff;font-weight:700;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-calendar-check"></i> ${escapeHtml(termTitle)} !
             </span>
           </div>
@@ -3931,14 +5187,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
       container.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;background:#ffffff;padding:16px 20px;border-radius:14px;border:1px solid #e2e8f0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#ffffff;padding:16px 20px;border-radius:16px;border:1px solid #e2e8f0;flex-wrap:wrap;gap:10px;">
             <div>
-              <h3 style="font-size:1.15rem;font-weight:700;color:#0f172a;margin-bottom:2px;">
+              <h3 style="font-size:1.15rem;font-weight:700;color:#0f172a;margin:0 0 2px 0;">
                 <i class="fa-solid fa-book-open text-blue"></i> Chapters under ${escapeHtml(termTitle)} (${escapeHtml(gradeName)})
               </h3>
-              <p style="font-size:0.825rem;color:#64748b;">Unlocked chapters can be opened to launch the 5-step learning workspace.</p>
+              <p style="font-size:0.825rem;color:#64748b;margin:0;">Unlocked chapters can be opened to launch the 5-step learning workspace.</p>
             </div>
-            <span style="font-size:0.775rem;background:#eff6ff;color:#2563eb;padding:4px 12px;border-radius:12px;font-weight:700;">
+            <span style="font-size:0.775rem;background:#eff6ff;color:#2563eb;padding:4px 12px;border-radius:20px;font-weight:700;white-space:nowrap !important;">
               ${chaptersList.length} Chapter${chaptersList.length !== 1 ? 's' : ''}
             </span>
           </div>
@@ -3947,33 +5203,35 @@ document.addEventListener('DOMContentLoaded', () => {
             ${chaptersList.length === 0 ? `
               <div style="border:2px dashed #cbd5e1;border-radius:16px;padding:48px 24px;text-align:center;background:#ffffff;">
                 <i class="fa-solid fa-book-open" style="font-size:2rem;color:#94a3b8;margin-bottom:12px;"></i>
-                <h3 style="font-weight:700;color:#0f172a;">No chapters yet</h3>
-                <p style="color:#64748b;font-size:0.875rem;">Your mentor hasn't scheduled any chapters for this term yet.</p>
+                <h3 style="font-weight:700;color:#0f172a;margin:0 0 4px 0;">No chapters yet</h3>
+                <p style="color:#64748b;font-size:0.875rem;margin:0;">Your mentor hasn't scheduled any chapters for this term yet.</p>
               </div>
             ` : chaptersList.map((chap, idx) => {
               const chapUnlocked = chap.isLocked !== true;
               return `
                 <div class="node-card chapter-card-item" id="btnStudentLaunchChap_${idx}"
-                  style="cursor:${chapUnlocked ? 'pointer' : 'not-allowed'};background:${chapUnlocked ? '#ffffff' : '#f8fafc'};border:1px solid ${chapUnlocked ? '#cbd5e1' : '#e2e8f0'};border-radius:16px;padding:18px 24px;box-shadow:0 3px 10px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;justify-content:space-between;align-items:center;opacity:${chapUnlocked ? '1' : '0.85'};">
-                  <div>
-                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
-                      <span style="font-size:0.75rem;font-weight:700;color:#2563eb;background:#eff6ff;padding:3px 10px;border-radius:8px;">
-                        Chapter ${chap.chapterNumber}
-                      </span>
-                      <span style="font-size:1.05rem;font-weight:700;color:#0f172a;font-family:'Outfit',sans-serif;">
-                        ${escapeHtml(chap.title || chap.chapterTitle || `Chapter ${chap.chapterNumber}`)}
-                      </span>
+                  style="cursor:${chapUnlocked ? 'pointer' : 'not-allowed'};background:${chapUnlocked ? '#ffffff' : '#f8fafc'};border:1px solid ${chapUnlocked ? '#cbd5e1' : '#e2e8f0'};border-radius:18px;padding:18px 20px;box-shadow:0 3px 10px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;flex-direction:column;gap:12px;opacity:${chapUnlocked ? '1' : '0.85'};">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;width:100%;">
+                    <div style="min-width:0;flex:1;">
+                      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                        <span style="font-size:0.75rem;font-weight:700;color:#2563eb;background:#eff6ff;padding:3px 10px;border-radius:8px;white-space:nowrap !important;">
+                          Chapter ${chap.chapterNumber}
+                        </span>
+                        <span style="font-size:1rem;font-weight:700;color:#0f172a;font-family:'Outfit',sans-serif;">
+                          ${escapeHtml(chap.title || chap.chapterTitle || `Chapter ${chap.chapterNumber}`)}
+                        </span>
+                      </div>
+                      <p style="font-size:0.825rem;color:#64748b;margin:0;line-height:1.4;">
+                        ${escapeHtml(chap.description || 'Master core concepts with video, topics PDF, interactive portal, quiz and practical task.')}
+                      </p>
                     </div>
-                    <p style="font-size:0.825rem;color:#64748b;margin:0;">
-                      ${escapeHtml(chap.description || 'Master core concepts with video, topics PDF, interactive portal, quiz and practical task.')}
-                    </p>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:12px;">
-                    <span style="font-size:0.775rem;font-weight:700;color:${chapUnlocked ? '#10b981' : '#d97706'};background:${chapUnlocked ? '#dcfce7' : '#fef3c7'};padding:4px 12px;border-radius:10px;">
-                      <i class="fa-solid ${chapUnlocked ? 'fa-lock-open' : 'fa-lock'}"></i> ${chapUnlocked ? 'Unlocked' : 'Locked by Mentor'}
+                    <span style="font-size:0.75rem;font-weight:700;color:${chapUnlocked ? '#10b981' : '#d97706'};background:${chapUnlocked ? '#dcfce7' : '#fef3c7'};padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;">
+                      <i class="fa-solid ${chapUnlocked ? 'fa-lock-open' : 'fa-lock'}"></i> ${chapUnlocked ? 'Unlocked' : 'Locked'}
                     </span>
-                    <button type="button" class="btn ${chapUnlocked ? 'btn-primary' : 'btn-outline'} btn-sm" style="border-radius:20px;font-weight:600;padding:6px 16px;font-size:0.825rem;">
-                      ${chapUnlocked ? 'Open Chapter &rarr;' : '🔒 Locked'}
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;width:100%;border-top:1px solid #f1f5f9;padding-top:10px;">
+                    <button type="button" class="btn ${chapUnlocked ? 'btn-primary' : 'btn-outline'} btn-sm" style="border-radius:14px;font-weight:700;padding:9px 20px;width:100%;display:flex;justify-content:center;align-items:center;gap:6px;font-size:0.85rem;">
+                      ${chapUnlocked ? 'Open Chapter &rarr;' : '🔒 Locked by Mentor'}
                     </button>
                   </div>
                 </div>
@@ -4008,20 +5266,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (breadcrumbEl) {
         breadcrumbEl.innerHTML = `
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.875rem;">
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+          <div style="display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;white-space:nowrap;padding:4px 0;max-width:100%;">
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-layer-group"></i> Classes
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','terms')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-graduation-cap"></i> ${escapeHtml(gradeName)}
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','chapters')" style="border-radius:20px;padding:4px 14px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <button type="button" onclick="window.renderStudentSubjectsView(${gradeNum},'${tab}','chapters')" style="border-radius:20px;padding:4px 12px;background:#eff6ff;color:#2563eb;font-weight:700;border:none;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-calendar-check"></i> ${escapeHtml(termTitle)} !
             </button>
-            <i class="fa-solid fa-chevron-right" style="font-size:0.75rem;color:#94a3b8;"></i>
-            <span style="border-radius:20px;padding:4px 14px;background:#2563eb;color:#ffffff;font-weight:700;">
+            <i class="fa-solid fa-chevron-right" style="font-size:0.7rem;color:#94a3b8;flex-shrink:0;"></i>
+            <span style="border-radius:20px;padding:4px 12px;background:#2563eb;color:#ffffff;font-weight:700;white-space:nowrap !important;flex-shrink:0;">
               <i class="fa-solid fa-book-open"></i> ${escapeHtml(chapTitle)}
             </span>
           </div>
@@ -4125,37 +5383,43 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let statusBadge, btnHtml;
             if (completed) {
-              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#10b981;background:#dcfce7;padding:4px 12px;border-radius:10px;"><i class="fa-solid fa-circle-check"></i> Completed</span>`;
-              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:20px;font-weight:600;padding:6px 16px;font-size:0.825rem;border-color:#10b981;color:#10b981;" data-dc-idx="${idx}">Review &rarr;</button>`;
+              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#10b981;background:#dcfce7;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Completed</span>`;
+              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:14px;font-weight:700;padding:10px 20px;width:100%;font-size:0.875rem;border-color:#10b981;color:#10b981;display:flex;justify-content:center;align-items:center;gap:6px;" data-dc-idx="${idx}"><span>Review Lesson</span> &rarr;</button>`;
             } else if (accessible) {
-              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#2563eb;background:#eff6ff;padding:4px 12px;border-radius:10px;"><i class="fa-solid fa-lock-open"></i> Unlocked</span>`;
-              btnHtml = `<button type="button" class="btn btn-primary btn-sm" style="border-radius:20px;font-weight:600;padding:6px 16px;font-size:0.825rem;" data-dc-idx="${idx}">Start &rarr;</button>`;
+              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#2563eb;background:#eff6ff;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;"><i class="fa-solid fa-lock-open"></i> Unlocked</span>`;
+              btnHtml = `<button type="button" class="btn btn-primary btn-sm" style="border-radius:14px;font-weight:700;padding:10px 20px;width:100%;font-size:0.875rem;display:flex;justify-content:center;align-items:center;gap:6px;box-shadow:0 4px 12px rgba(37,99,235,0.2);" data-dc-idx="${idx}"><span>Start Lesson</span> &rarr;</button>`;
             } else if (unlocked) {
-              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#f59e0b;background:#fef3c7;padding:4px 12px;border-radius:10px;"><i class="fa-solid fa-hourglass-half"></i> Complete Previous</span>`;
-              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:20px;font-weight:600;padding:6px 16px;font-size:0.825rem;opacity:0.6;" disabled>Locked</button>`;
+              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#f59e0b;background:#fef3c7;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;"><i class="fa-solid fa-hourglass-half"></i> Complete Previous</span>`;
+              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:14px;font-weight:700;padding:10px 20px;width:100%;font-size:0.875rem;opacity:0.6;display:flex;justify-content:center;align-items:center;" disabled>Locked</button>`;
             } else {
-              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#d97706;background:#fef3c7;padding:4px 12px;border-radius:10px;"><i class="fa-solid fa-lock"></i> Locked by Mentor</span>`;
-              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:20px;font-weight:600;padding:6px 16px;font-size:0.825rem;opacity:0.6;" disabled>🔒 Locked</button>`;
+              statusBadge = `<span style="font-size:0.75rem;font-weight:700;color:#d97706;background:#fef3c7;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;"><i class="fa-solid fa-lock"></i> Locked by Mentor</span>`;
+              btnHtml = `<button type="button" class="btn btn-sm btn-outline" style="border-radius:14px;font-weight:700;padding:10px 20px;width:100%;font-size:0.875rem;opacity:0.6;display:flex;justify-content:center;align-items:center;" disabled>🔒 Locked</button>`;
             }
 
             return `
               <div class="node-card day-class-card" id="dcCard_${idx}"
-                style="cursor:${accessible ? 'pointer' : 'default'};background:${accessible ? '#ffffff' : '#f8fafc'};border:1px solid ${accessible ? '#cbd5e1' : '#e2e8f0'};border-radius:16px;padding:18px 24px;box-shadow:0 3px 10px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;justify-content:space-between;align-items:center;opacity:${accessible || unlocked ? '1' : '0.8'};">
-                <div>
-                  <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
-                    <span style="font-size:0.75rem;font-weight:700;color:#2563eb;background:#eff6ff;padding:3px 10px;border-radius:8px;">
-                      Class ${dc.dayNumber}
-                    </span>
-                    <span style="font-size:1.05rem;font-weight:700;color:#0f172a;font-family:'Outfit',sans-serif;">
-                      ${escapeHtml(dc.topicTitle || `Class ${dc.dayNumber}`)}
-                    </span>
+                style="cursor:${accessible ? 'pointer' : 'default'};background:${accessible ? '#ffffff' : '#f8fafc'};border:1px solid ${accessible ? '#cbd5e1' : '#e2e8f0'};border-radius:18px;padding:18px 20px;box-shadow:0 3px 10px rgba(0,0,0,0.03);transition:all 0.2s ease;display:flex;flex-direction:column;gap:12px;opacity:${accessible || unlocked ? '1' : '0.85'};">
+                
+                <!-- Top Row: Class Badge + Title + Status Badge -->
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;width:100%;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                      <span style="font-size:0.75rem;font-weight:800;color:#2563eb;background:#eff6ff;padding:4px 12px;border-radius:20px;white-space:nowrap !important;flex-shrink:0;">
+                        Class ${dc.dayNumber}
+                      </span>
+                      <span style="font-size:1.05rem;font-weight:800;color:#0f172a;font-family:'Outfit',sans-serif;">
+                        ${escapeHtml(dc.topicTitle || `Class ${dc.dayNumber}`)}
+                      </span>
+                    </div>
+                    <p style="font-size:0.825rem;color:#64748b;margin:0;line-height:1.45;">
+                      ${escapeHtml(dc.topicDescription || '5 Steps: Video, Topics PDF, Interactive Portal, Quiz, Practical Task')}
+                    </p>
                   </div>
-                  <p style="font-size:0.825rem;color:#64748b;margin:0;">
-                    ${escapeHtml(dc.topicDescription || '5 Steps: Video, Topics PDF, Interactive Portal, Quiz, Practical Task')}
-                  </p>
-                </div>
-                <div style="display:flex;align-items:center;gap:12px;">
                   ${statusBadge}
+                </div>
+
+                <!-- Bottom Full-Width Action Button -->
+                <div style="display:flex;justify-content:flex-end;width:100%;border-top:1px solid #f1f5f9;padding-top:10px;">
                   ${btnHtml}
                 </div>
               </div>
@@ -4674,30 +5938,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
         return `
           <div style="display:flex; justify-content:space-between; align-items:center; padding:14px 18px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; margin-bottom:10px; flex-wrap:wrap; gap:10px;">
-            <div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:0.75rem; font-weight:700; color:#2563eb; background:#eff6ff; padding:2px 8px; border-radius:6px;">Class ${c.dayNumber}</span>
+            <div style="min-width: 0; flex: 1 1 220px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.75rem; font-weight:700; color:#2563eb; background:#eff6ff; padding:4px 10px; border-radius:6px; white-space:nowrap !important; flex-shrink:0;">Class ${c.dayNumber}</span>
                 <span style="font-size:0.95rem; font-weight:700; color:#0f172a;">${escapeHtml(c.title || ('Class ' + c.dayNumber))}</span>
-                ${isAssigned ? `<span class="badge badge-soft-blue" style="font-size:0.75rem;"><i class="fa-solid fa-lock-open"></i> Assigned to Students</span>` : `<span class="badge" style="font-size:0.75rem; background:#f1f5f9; color:#64748b;"><i class="fa-solid fa-lock"></i> Hidden from Student</span>`}
+                ${isAssigned ? `<span class="badge badge-soft-blue" style="font-size:0.75rem; white-space:nowrap !important;"><i class="fa-solid fa-lock-open"></i> Assigned to Students</span>` : `<span class="badge" style="font-size:0.75rem; background:#f1f5f9; color:#64748b; white-space:nowrap !important;"><i class="fa-solid fa-lock"></i> Hidden from Student</span>`}
               </div>
               <div style="font-size:0.8rem; color:#64748b; margin-top:4px;">
                 <i class="fa-solid fa-flask text-blue"></i> Practical Activity: ${escapeHtml(c.taskTitle || 'In-Class Practical Lab & Drills')}
               </div>
               ${isComp ? `<div style="font-size:0.775rem; color:#16a34a; font-weight:600; margin-top:4px;"><i class="fa-solid fa-circle-check"></i> Completed on ${escapeHtml(record.completedAt || '')}</div>` : ''}
             </div>
-            <div style="display:flex; gap:10px; align-items:center;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
               <!-- View PDF link for mentor -->
-              <button type="button" onclick="window.openDocInNewTab('${practicalPdf}', 'Class ${c.dayNumber}: Practical Activity Worksheet'); return false;" class="btn btn-sm btn-outline-clean" style="border-radius:10px; font-weight:600; font-size:0.8rem; height:36px; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <button type="button" onclick="window.openDocInNewTab('${practicalPdf}', 'Class ${c.dayNumber}: Practical Activity Worksheet'); return false;" class="btn btn-sm btn-outline-clean" style="border-radius:10px; font-weight:600; font-size:0.8rem; height:36px; display:inline-flex; align-items:center; gap:6px; cursor:pointer; white-space:nowrap !important; flex-shrink:0;">
                 <i class="fa-solid fa-file-pdf text-danger"></i> View PDF
               </button>
 
               <!-- Assign / Unassign to students toggle -->
-              <button type="button" class="btn btn-sm ${isAssigned ? 'btn-outline-danger' : 'btn-outline-primary'} btn-toggle-assign-activity" data-state-key="${stateKey}" data-class-title="${escapeHtml(c.title || ('Class ' + c.dayNumber))}" style="border-radius:10px; font-weight:700; font-size:0.8rem; height:36px; padding:0 12px;">
+              <button type="button" class="btn btn-sm ${isAssigned ? 'btn-outline-danger' : 'btn-outline-primary'} btn-toggle-assign-activity" data-state-key="${stateKey}" data-class-title="${escapeHtml(c.title || ('Class ' + c.dayNumber))}" style="border-radius:10px; font-weight:700; font-size:0.8rem; height:36px; padding:0 12px; white-space:nowrap !important; flex-shrink:0;">
                 <i class="fa-solid ${isAssigned ? 'fa-eye-slash' : 'fa-paper-plane'}"></i> ${isAssigned ? 'Unassign' : 'Assign to Students'}
               </button>
 
               <!-- Mentor completion mark button -->
-              <button type="button" class="btn btn-sm ${isComp ? 'btn-success' : 'btn-primary'} btn-toggle-activity-complete" data-class-id="${classId}" data-class-title="${escapeHtml(c.title || ('Class ' + c.dayNumber))}" data-chap-title="${escapeHtml(chap.chapterTitle || chap.title || ('Chapter ' + chap.chapterNumber))}" style="border-radius:10px; font-weight:700; font-size:0.8rem; height:36px; padding:0 14px;">
+              <button type="button" class="btn btn-sm ${isComp ? 'btn-success' : 'btn-primary'} btn-toggle-activity-complete" data-class-id="${classId}" data-class-title="${escapeHtml(c.title || ('Class ' + c.dayNumber))}" data-chap-title="${escapeHtml(chap.chapterTitle || chap.title || ('Chapter ' + chap.chapterNumber))}" style="border-radius:10px; font-weight:700; font-size:0.8rem; height:36px; padding:0 14px; white-space:nowrap !important; flex-shrink:0;">
                 <i class="fa-solid ${isComp ? 'fa-circle-check' : 'fa-square-check'}"></i> ${isComp ? 'Completed' : 'Mark Completed'}
               </button>
             </div>
@@ -5364,28 +6628,28 @@ document.addEventListener('DOMContentLoaded', () => {
       return `
         <tr>
           <td><div class="user-table-name">${escapeHtml(s.fullName || 'Student')}</div></td>
-          <td><div class="user-table-email">${escapeHtml(s.email || '')}</div></td>
-          <td><span class="badge badge-soft-blue">CLASS ${s.gradeNumber || 3}th</span></td>
+          <td><div class="user-table-email" style="white-space:nowrap !important;">${escapeHtml(s.email || '')}</div></td>
+          <td><span class="badge badge-soft-blue" style="white-space:nowrap !important;">CLASS ${s.gradeNumber || 3}th</span></td>
           <td>
-            <div style="font-weight:800; color:${isEligible ? '#10b981' : '#f59e0b'};">${pct}% Completed</div>
+            <div style="font-weight:800; color:${isEligible ? '#10b981' : '#f59e0b'}; white-space:nowrap !important;">${pct}% Completed</div>
           </td>
           <td>
-            <span onclick="window.openBadgeDetailModal('badge_chap1')" style="cursor:pointer; font-size:0.775rem; background:#fffbeb; color:#d97706; border:1px solid #fef3c7; padding:4px 10px; border-radius:12px; font-weight:700; display:inline-flex; align-items:center; gap:6px;">
+            <span onclick="window.openBadgeDetailModal('badge_chap1')" style="cursor:pointer; font-size:0.775rem; background:#fffbeb; color:#d97706; border:1px solid #fef3c7; padding:6px 12px; border-radius:12px; font-weight:700; display:inline-flex; align-items:center; gap:6px; white-space:nowrap !important;">
               🥇 Computer Starter Badge
             </span>
           </td>
           <td>
-            <span class="status-select-badge ${isIssued ? 'approved' : (isEligible ? 'approved' : 'pending')}" style="${isEligible && !isIssued ? 'background:#dcfce7; color:#15803d;' : ''}">
+            <span class="status-select-badge ${isIssued ? 'approved' : (isEligible ? 'approved' : 'pending')}" style="${isEligible && !isIssued ? 'background:#dcfce7; color:#15803d;' : ''} white-space:nowrap !important;">
               ${isIssued ? 'Issued ✅' : (isEligible ? 'Eligible' : 'In Progress')}
             </span>
           </td>
-          <td class="text-right">
+          <td class="text-right" style="white-space:nowrap !important;">
             ${isIssued ? `
-              <button type="button" class="btn btn-sm btn-outline-clean" onclick="window.openCertificateViewerModal('${s.email}', '${escapeHtml(s.fullName)}', ${s.gradeNumber || 3})" style="border-radius:14px; font-size:0.775rem; font-weight:700; color:#2563eb;">
+              <button type="button" class="btn btn-sm btn-outline-clean" onclick="window.openCertificateViewerModal('${s.email}', '${escapeHtml(s.fullName)}', ${s.gradeNumber || 3})" style="border-radius:12px; font-size:0.8rem; font-weight:700; color:#2563eb; white-space:nowrap !important; display:inline-flex; align-items:center; gap:6px; padding:8px 14px; flex-shrink:0;">
                 <i class="fa-solid fa-scroll"></i> View Certificate
               </button>
             ` : `
-              <button type="button" class="btn btn-sm btn-primary" onclick="window.issueCertificateToStudent('${s.email}', '${escapeHtml(s.fullName)}', ${s.gradeNumber || 3})" style="border-radius:14px; font-size:0.775rem; font-weight:700;" ${!isEligible ? 'disabled style="opacity:0.4; cursor:not-allowed;"' : ''}>
+              <button type="button" class="btn btn-sm btn-primary" onclick="window.issueCertificateToStudent('${s.email}', '${escapeHtml(s.fullName)}', ${s.gradeNumber || 3})" style="border-radius:12px; font-size:0.8rem; font-weight:700; white-space:nowrap !important; display:inline-flex; align-items:center; gap:6px; padding:8px 14px; flex-shrink:0;" ${!isEligible ? 'disabled style="opacity:0.4; cursor:not-allowed; border-radius:12px; font-size:0.8rem; font-weight:700; white-space:nowrap !important; display:inline-flex; align-items:center; gap:6px; padding:8px 14px; flex-shrink:0;"' : ''}>
                 <i class="fa-solid fa-award"></i> Issue Certificate
               </button>
             `}

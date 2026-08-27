@@ -4,15 +4,18 @@ import { apiService } from '../services/api';
 export const AdminManagementPage = () => {
   const [admins, setAdmins] = useState([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [schools, setSchools] = useState([]);
 
   // Form State
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('admin123');
   const [role, setRole] = useState('admin');
+  const [selectedSchoolId, setSelectedSchoolId] = useState('');
 
   useEffect(() => {
     fetchAdmins();
+    fetchSchools();
   }, []);
 
   const fetchAdmins = async () => {
@@ -24,13 +27,32 @@ export const AdminManagementPage = () => {
     }
   };
 
+  const fetchSchools = async () => {
+    try {
+      const data = await apiService.getSchools();
+      setSchools(data || []);
+    } catch (err) {
+      // Schools API may not be available in all environments
+    }
+  };
+
   const handleCreateAdmin = async (e) => {
     e.preventDefault();
     try {
-      await apiService.createAdmin({ fullName, email, password, role });
+      // Pass schoolId so backend can assign the user to a school.
+      // Role mapping: 'admin' → ROLE_ADMIN (global), 'super_admin' → ROLE_ADMIN.
+      const roleValue = role === 'super_admin' ? 'ROLE_ADMIN' : 'ROLE_ADMIN';
+      await apiService.createAdmin({
+        fullName,
+        email,
+        password,
+        role: roleValue,
+        schoolId: selectedSchoolId ? parseInt(selectedSchoolId) : null
+      });
       setShowCreateModal(false);
       setFullName('');
       setEmail('');
+      setSelectedSchoolId('');
       fetchAdmins();
     } catch (err) {
       alert('Error creating admin user: ' + err.message);
@@ -177,6 +199,23 @@ export const AdminManagementPage = () => {
                     <option value="super_admin">Super Admin (Full System Privileges)</option>
                   </select>
                 </div>
+
+                {/* School Assignment — only shown when schools are available */}
+                {schools.length > 0 && (
+                  <div className="form-group">
+                    <label className="form-label">Assign to School (optional)</label>
+                    <select
+                      className="form-control"
+                      value={selectedSchoolId}
+                      onChange={(e) => setSelectedSchoolId(e.target.value)}
+                    >
+                      <option value="">Global Admin (no school restriction)</option>
+                      {schools.map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="modal-footer">

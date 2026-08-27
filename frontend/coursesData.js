@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    ENGLORAY LEARNING - CENTRAL COURSES MASTER DATASET (GRADES 3 TO 10)
    Contains Complete Daily Classes for All Grades (3 to 10), 5 Quiz Questions per Class
    ========================================================================== */

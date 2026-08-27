@@ -70,7 +70,10 @@ public class CourseService {
         List<Term> terms = termRepository.findByGradeId(gradeId);
 
         List<TermDto> termDtos = terms.stream().map(term -> {
-            List<Chapter> chapters = chapterRepository.findByTermIdOrderByChapterNumberAsc(term.getId());
+            // ── SCHOOL ISOLATION ──────────────────────────────────────────────────
+            // Students and Teachers see only their school's chapters.
+            // Global Admins see all chapters regardless of school.
+            List<Chapter> chapters = resolveChapters(term.getId(), user);
             List<ChapterDto> chapterDtos = chapters.stream().map(ch -> {
                 List<DayClass> dayClasses = dayClassRepository.findByChapterIdOrderByDayNumberAsc(ch.getId());
                 List<DayClassDto> dayClassDtos = dayClasses.stream().map(dc -> buildDayClassSummaryDto(dc, user)).toList();
@@ -115,6 +118,9 @@ public class CourseService {
             throw new RuntimeException("ACCESS_DENIED: Standard/Grade is locked for your account!");
         }
 
+        // ── SCHOOL ISOLATION: Verify chapter belongs to student's school ────────
+        enforceSchoolAccess(chapter, user);
+
         // Verify Chapter Lock
         if (user.getRole() == Role.ROLE_STUDENT && Boolean.TRUE.equals(chapter.getIsLocked())) {
             throw new RuntimeException("ACCESS_DENIED: Chapter is locked by admin!");
@@ -148,6 +154,9 @@ public class CourseService {
             (user.getGrade() == null || !user.getGrade().getGradeNumber().equals(grade.getGradeNumber()))) {
             throw new RuntimeException("ACCESS_DENIED: Standard/Grade is locked for your account!");
         }
+
+        // ── SCHOOL ISOLATION: Verify chapter belongs to student's school ────────
+        enforceSchoolAccess(chapter, user);
 
         // Enforce Chapter Lock
         if (user.getRole() == Role.ROLE_STUDENT && Boolean.TRUE.equals(chapter.getIsLocked())) {
@@ -280,6 +289,50 @@ public class CourseService {
                 .step4Quiz(step4)
                 .step5Task(step5)
                 .build();
+    }
+
+    // ── Private helpers ──────────────────────────────────────────────────────────
+
+    /**
+     * Returns chapters for a term scoped to the user's school.
+     * - Students & Teachers: only chapters tagged with their school.
+     * - Global Admins (ROLE_ADMIN with no school): all chapters.
+     * Falls back to all chapters if school information is unavailable (legacy data).
+     */
+    private List<Chapter> resolveChapters(Long termId, User user) {
+        if (user.getRole() == Role.ROLE_ADMIN) {
+            // Global admin sees all chapters
+            return chapterRepository.findByTermIdOrderByChapterNumberAsc(termId);
+        }
+
+        School userSchool = user.getSchool();
+        if (userSchool == null) {
+            // User not yet assigned to a school — fall back to all chapters (Pending users)
+            return chapterRepository.findByTermIdOrderByChapterNumberAsc(termId);
+        }
+
+        List<Chapter> schoolChapters = chapterRepository.findByTermIdAndSchoolIdOrderByChapterNumberAsc(termId, userSchool.getId());
+        if (schoolChapters.isEmpty()) {
+            // No school-tagged chapters yet (legacy/unseeded data) — fall back gracefully
+            return chapterRepository.findByTermIdOrderByChapterNumberAsc(termId);
+        }
+        return schoolChapters;
+    }
+
+    /**
+     * Enforces that a student or teacher can only access chapters belonging to their school.
+     * Global admins bypass this check.
+     * Throws RuntimeException (mapped to 403 by GlobalExceptionHandler) on violation.
+     */
+    private void enforceSchoolAccess(Chapter chapter, User user) {
+        if (user.getRole() == Role.ROLE_ADMIN) {
+            return; // Global admin — no restriction
+        }
+        School userSchool = user.getSchool();
+        School chapterSchool = chapter.getSchool();
+        if (userSchool != null && chapterSchool != null && !userSchool.getId().equals(chapterSchool.getId())) {
+            throw new RuntimeException("ACCESS_DENIED: You do not have permission to access content from another school.");
+        }
     }
 
     private DayClassDto buildDayClassSummaryDto(DayClass dc, User user) {

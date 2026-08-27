@@ -10,8 +10,10 @@ import com.school.lms.dto.GoogleAuthRequest;
 import com.school.lms.dto.SignupRequest;
 import com.school.lms.entity.Grade;
 import com.school.lms.entity.Role;
+import com.school.lms.entity.School;
 import com.school.lms.entity.User;
 import com.school.lms.repository.GradeRepository;
+import com.school.lms.repository.SchoolRepository;
 import com.school.lms.repository.UserRepository;
 import com.school.lms.security.JwtUtils;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final GradeRepository gradeRepository;
+    private final SchoolRepository schoolRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
 
@@ -49,12 +52,19 @@ public class AuthService {
                     .orElseThrow(() -> new RuntimeException("Grade not found: " + signupRequest.getGradeNumber()));
         }
 
+        // Resolve school — only used when admin creates users, ignored for public self-signup
+        School userSchool = null;
+        if (signupRequest.getSchoolId() != null) {
+            userSchool = schoolRepository.findById(signupRequest.getSchoolId()).orElse(null);
+        }
+
         User user = User.builder()
                 .email(signupRequest.getEmail())
                 .password(passwordEncoder.encode(signupRequest.getPassword()))
                 .fullName(signupRequest.getFullName())
                 .role(userRole)
                 .grade(userGrade)
+                .school(userSchool)
                 .build();
 
         userRepository.save(user);
@@ -65,14 +75,7 @@ public class AuthService {
         SecurityContextHolder.getContext().setAuthentication(authentication);
         String jwt = jwtUtils.generateJwtToken(authentication);
 
-        return AuthResponse.builder()
-                .token(jwt)
-                .id(user.getId())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .role(user.getRole())
-                .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
-                .build();
+        return buildAuthResponse(jwt, user);
     }
 
     public AuthResponse login(AuthRequest authRequest) {
@@ -86,14 +89,7 @@ public class AuthService {
         User user = userRepository.findByEmail(authRequest.getEmail())
                 .orElseThrow(() -> new RuntimeException("User not found: " + authRequest.getEmail()));
 
-        return AuthResponse.builder()
-                .token(jwt)
-                .id(user.getId())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .role(user.getRole())
-                .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
-                .build();
+        return buildAuthResponse(jwt, user);
     }
 
     /**
@@ -169,28 +165,12 @@ public class AuthService {
             if ("Pending".equalsIgnoreCase(user.getStatus())) {
                 // Account exists but not yet approved
                 String jwt = jwtUtils.generateJwtTokenForUser(user.getEmail());
-                return AuthResponse.builder()
-                        .token(jwt)
-                        .id(user.getId())
-                        .email(user.getEmail())
-                        .fullName(user.getFullName())
-                        .role(user.getRole())
-                        .status("Pending")
-                        .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
-                        .build();
+                return buildAuthResponse(jwt, user).toBuilder().status("Pending").build();
             }
 
             // Approved user — generate JWT and return
             String jwt = jwtUtils.generateJwtTokenForUser(user.getEmail());
-            return AuthResponse.builder()
-                    .token(jwt)
-                    .id(user.getId())
-                    .email(user.getEmail())
-                    .fullName(user.getFullName())
-                    .role(user.getRole())
-                    .status(user.getStatus() != null ? user.getStatus() : "Approved")
-                    .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
-                    .build();
+            return buildAuthResponse(jwt, user);
 
         } else {
             // ── Step 4b: New user ──────────────────────────────────────────────
@@ -207,18 +187,31 @@ public class AuthService {
             userRepository.save(newUser);
 
             String jwt = jwtUtils.generateJwtTokenForUser(email);
-            return AuthResponse.builder()
-                    .token(jwt)
-                    .id(newUser.getId())
-                    .email(newUser.getEmail())
-                    .fullName(newUser.getFullName())
-                    .role(newUser.getRole())
-                    .status("Pending")
-                    .build();
+            return buildAuthResponse(jwt, newUser).toBuilder().status("Pending").build();
         }
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /**
+     * Builds a school-aware AuthResponse from a User.
+     * School is always derived from the User record (never from request params).
+     */
+    private AuthResponse buildAuthResponse(String jwt, User user) {
+        School school = user.getSchool();
+        return AuthResponse.builder()
+                .token(jwt)
+                .id(user.getId())
+                .email(user.getEmail())
+                .fullName(user.getFullName())
+                .role(user.getRole())
+                .gradeNumber(user.getGrade() != null ? user.getGrade().getGradeNumber() : null)
+                .status(user.getStatus() != null ? user.getStatus() : "Approved")
+                .schoolId(school != null ? school.getId() : null)
+                .schoolName(school != null ? school.getName() : null)
+                .schoolCode(school != null ? school.getCode() : null)
+                .build();
+    }
 
     private Role mapSelectedRole(String selectedRole) {
         if (selectedRole == null) {
